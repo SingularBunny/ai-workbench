@@ -24,6 +24,16 @@ with the same sha256. To roll back to the previous build, put its sha256 back in
 copy `openclaw-package.tgz` there and point `WORKBENCH_OPENCLAW_PACKAGE` at it, or publish the package and
 use its `https://` address. Uninstalling ai-workbench leaves these copies and the installed OpenClaw in place.
 
+**Version check.** Before the replacement the installer prints the running and the new version
+(`OpenClaw: OpenClaw 2026.11.7 (6f4beed) → openclaw-2026.11.7-3757a29faa72.tgz (commit 3757a29)`). After it,
+`openclaw --version` must name the fork commit of the package: from the package name
+(`openclaw-<version>-<commit>.tgz`, as `tools/openclaw-fork-build.sh` names it) or, for another name such as a
+copied `openclaw-package.tgz`, from `dist/build-info.json` inside the package. Another commit (for example another
+`openclaw` earlier on `PATH`) stops the install with both versions, the `openclaw` it found and the likely causes;
+the package is then not marked as installed, so the next run installs it again. The same happens when the package
+is marked as installed but `openclaw --version` names another commit. With the official OpenClaw the installer
+checks the pinned version the same way.
+
 **Back to the official OpenClaw.** Remove `WORKBENCH_OPENCLAW_PACKAGE` and `WORKBENCH_OPENCLAW_PACKAGE_SHA256` from
 `~/.openclaw/.env` and re-run the installer: it sees that the fork is installed and asks whether to replace it
 with the official OpenClaw of the pinned version (`--yes` replaces it without asking; without a terminal and

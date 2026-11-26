@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { clearMaintenanceFile, exitMaintenanceSafely, maintenanceFilePath } from "../maintenance.mjs";
 import { configCheck, parseGatewayStatus, parseValidate, waitGatewayUp } from "../upgrade.mjs";
+import { OPENCLAW_VERSION } from "../../openclaw/workbench.config.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const invalid = (p = "/x/openclaw.json") => ({ code: 1, out: JSON.stringify({ valid: false, path: p, issues: [{ path: "agents.defaults", message: 'Unrecognized key: "heartbeat"' }] }) });
@@ -114,7 +116,10 @@ test("maintenance exit: retries while the Gateway starts, clears the file when i
 // install.sh end to end with a fake `openclaw`, a fake install-cli.sh and a fake setup.mjs. The fake Gateway is a
 // "service" whose state lives in files: install-cli.sh switches it to the "new" version, whose config check rejects
 // a legacy key until doctor removes it, and whose start fails with an invalid config (as 2026.11.5 did).
-function runUpgrade({ legacy = false, doctorFails = false, diesAfterStart = false, diesOnce = false, setupExit = 0 } = {}) {
+// fork: { name, reports, marked, buildCommit } installs a fork package of that file name; the new openclaw then reports
+// `reports` as its --version (default: the official version), `marked` writes the install mark beforehand,
+// `buildCommit` makes the package a .tgz whose dist/build-info.json names that commit.
+function runUpgrade({ legacy = false, doctorFails = false, diesAfterStart = false, diesOnce = false, setupExit = 0, fork = null } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "aiwb-upg-"));
   try {
     const inst = path.join(dir, "repo", "installer");
@@ -131,6 +136,22 @@ function runUpgrade({ legacy = false, doctorFails = false, diesAfterStart = fals
     if (diesAfterStart) writeFileSync(path.join(fake, "dies"), "");
     if (diesOnce) writeFileSync(path.join(fake, "dies-once"), "");
     writeFileSync(path.join(fake, "state"), "active");
+    writeFileSync(path.join(fake, "new-version"), fork?.reports ?? `OpenClaw ${OPENCLAW_VERSION} (0000000)`);
+    const forkEnv = {};
+    if (fork) {
+      const pkg = path.join(dir, fork.name);
+      if (fork.buildCommit) {   // a real .tgz with package/dist/build-info.json, as the fork build writes it
+        mkdirSync(path.join(dir, "pkg", "package", "dist"), { recursive: true });
+        writeFileSync(path.join(dir, "pkg", "package", "dist", "build-info.json"), JSON.stringify({ version: "2099.1.1", commit: fork.buildCommit }, null, 2));
+        spawnSync("tar", ["-czf", pkg, "-C", path.join(dir, "pkg"), "package"]);
+      } else writeFileSync(pkg, "fake fork package");
+      forkEnv.WORKBENCH_OPENCLAW_PACKAGE = pkg;
+      forkEnv.WORKBENCH_OPENCLAW_PACKAGE_SHA256 = createHash("sha256").update(readFileSync(pkg)).digest("hex");
+      if (fork.marked) {
+        mkdirSync(path.join(dir, "prefix", "workbench"), { recursive: true });
+        writeFileSync(path.join(dir, "prefix", "workbench", "openclaw-package.sha256"), `${forkEnv.WORKBENCH_OPENCLAW_PACKAGE_SHA256}\n`);
+      }
+    }
     writeFileSync(path.join(inst, "setup.mjs"), `import { appendFileSync } from "node:fs";
 appendFileSync(${JSON.stringify(log)}, "setup\\n"); process.exit(${setupExit});\n`);
     const bin = path.join(dir, "prefix", "bin");
@@ -140,7 +161,7 @@ appendFileSync(${JSON.stringify(log)}, "setup\\n"); process.exit(${setupExit});\
 F=${F}; L=${L}; st="$(cat $F/state)"; new=0; [[ -f $F/new ]] && new=1
 bad() { (( new )) && [[ -f $F/legacy ]]; }
 case "$1 $2" in
-  "--version "*) (( new )) && echo "OpenClaw 2099.1.1" || echo "OpenClaw 2000.1.1";;
+  "--version "*) (( new )) && cat $F/new-version || echo "OpenClaw 2000.1.1 (1111111)";;
   "gateway status") echo "{\\"service\\":{\\"loaded\\":true,\\"runtime\\":{\\"state\\":\\"$st\\"}},\\"rpc\\":{\\"ok\\":$([[ $st == active ]] && echo true || echo false)}}";;
   "gateway stop") echo "gateway stop" >> $L; echo inactive > $F/state;;
   "gateway install"|"gateway start") echo "gateway $2" >> $L
@@ -169,10 +190,10 @@ esac
     writeFileSync(cli, `echo "install-cli $*" >> ${L}; touch ${F}/new\n`);
     const r = spawnSync("bash", [path.join(inst, "install.sh"), "--yes"], { encoding: "utf8",
       env: { PATH: `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: dir, OPENCLAW_PREFIX: path.join(dir, "prefix"),
-        WORKBENCH_INSTALL_CLI: cli, WORKBENCH_MAINTENANCE_EXIT_WAIT_SEC: "0", WORKBENCH_GATEWAY_START_MIN: "0.05" } });
+        WORKBENCH_INSTALL_CLI: cli, WORKBENCH_MAINTENANCE_EXIT_WAIT_SEC: "0", WORKBENCH_GATEWAY_START_MIN: "0.05", ...forkEnv } });
     let calls = [];
     try { calls = readFileSync(log, "utf8").trim().split("\n"); } catch { calls = []; }
-    return { code: r.status, calls, out: r.stdout + r.stderr, maintenanceLeft: existsSync(path.join(fake, "gateway-maintenance.json")),
+    return { code: r.status, calls, out: r.stdout + r.stderr, marked: existsSync(path.join(dir, "prefix", "workbench", "openclaw-package.sha256")), maintenanceLeft: existsSync(path.join(fake, "gateway-maintenance.json")),
       state: readFileSync(path.join(fake, "state"), "utf8").trim(), backups: readdirSync(fake).filter((f) => f.includes("pre-upgrade")) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -232,4 +253,60 @@ test("install.sh upgrade: a Gateway that refuses its first start (database schem
   assert.ok(r.calls.includes("setup"));
   assert.ok(!r.maintenanceLeft);
   assert.equal(r.state, "active");
+});
+
+test("install.sh upgrade: prints the current and the new version before the replacement and checks it after", () => {
+  const r = runUpgrade();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, new RegExp(`OpenClaw: OpenClaw 2000\\.1\\.1 \\(1111111\\) → ${OPENCLAW_VERSION.replace(/\./g, "\\.")}`));
+  assert.match(r.out, /Installed: OpenClaw /);
+});
+
+test("install.sh fork: openclaw --version names the commit of the package name → marked installed, setup runs", () => {
+  const r = runUpgrade({ fork: { name: "openclaw-2099.1.1-3757a29faa72.tgz", reports: "OpenClaw 2099.1.1 (3757a29)" } });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /OpenClaw: OpenClaw 2000\.1\.1 \(1111111\) → openclaw-2099\.1\.1-3757a29faa72\.tgz \(commit 3757a29\)/);
+  assert.match(r.out, /Installed: OpenClaw 2099\.1\.1 \(3757a29\) — the fork commit/);
+  assert.ok(r.marked);
+  assert.ok(r.calls.includes("setup"));
+});
+
+test("install.sh fork: another commit after the install → loud failure, no mark, no setup, chats resumed", () => {
+  const r = runUpgrade({ fork: { name: "openclaw-2099.1.1-3757a29faa72.tgz", reports: "OpenClaw 2099.1.1 (6f4beed)" } });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /✗ OpenClaw is not the package just installed/);
+  assert.match(r.out, /openclaw --version: OpenClaw 2099\.1\.1 \(6f4beed\)/);
+  assert.match(r.out, /expected: +commit 3757a29 \(openclaw-2099\.1\.1-3757a29faa72\.tgz\)/);
+  assert.match(r.out, /NOT marked as installed/);
+  assert.ok(!r.marked);
+  assert.ok(!r.calls.includes("setup"));
+  assert.ok(!r.maintenanceLeft, r.out);
+});
+
+test("install.sh fork: marked installed but another commit runs → installed again; the same commit → left alone", () => {
+  const stale = runUpgrade({ fork: { name: "openclaw-2099.1.1-3757a29faa72.tgz", reports: "OpenClaw 2099.1.1 (3757a29)", marked: true } });
+  assert.equal(stale.code, 0, stale.out);
+  assert.match(stale.out, /marked installed .*but openclaw --version says 'OpenClaw 2000\.1\.1 \(1111111\)'/s);
+  assert.ok(stale.calls.some((c) => c.startsWith("install-cli")), stale.calls.join("\n"));
+  const same = runUpgrade({ fork: { name: "openclaw-2000.1.1-1111111aaaaa.tgz", marked: true } });
+  assert.equal(same.code, 0, same.out);
+  assert.match(same.out, /OpenClaw from the fork is already installed/);
+  assert.ok(!same.calls.some((c) => c.startsWith("install-cli")), same.calls.join("\n"));
+});
+
+test("install.sh fork: a package name without a commit is installed with a warning that the version is not checked", () => {
+  const r = runUpgrade({ fork: { name: "my-openclaw.tgz", reports: "OpenClaw 2099.1.1 (3757a29)" } });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /carries no fork commit/);
+  assert.ok(r.marked);
+});
+
+test("install.sh fork: a package name without a commit is checked against the commit in its build-info.json", () => {
+  const commit = "3757a29faa72f00d0c0ffee0000000000000000a";
+  const ok = runUpgrade({ fork: { name: "openclaw-package.tgz", buildCommit: commit, reports: "OpenClaw 2099.1.1 (3757a29)" } });
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(ok.out, /→ openclaw-package\.tgz \(commit 3757a29\)/);
+  const bad = runUpgrade({ fork: { name: "openclaw-package.tgz", buildCommit: commit, reports: "OpenClaw 2099.1.1 (6f4beed)" } });
+  assert.equal(bad.code, 1, bad.out);
+  assert.match(bad.out, /expected: +commit 3757a29/);
 });

@@ -277,13 +277,67 @@ ide_agents_note() {
   [[ -n "$pids" ]] || return 0
   echo "OpenClaw agent in the IDE is running (pid $pids) $1: restart the agent in the IDE AI Assistant, or restart the IDE."
 }
+# Which OpenClaw runs: `openclaw --version` prints "OpenClaw <version> (<commit>)"; a fork build names the fork commit
+# (GIT_COMMIT of tools/openclaw-fork-build.sh). Empty when there is no openclaw. hash -r: bash must not keep using an
+# openclaw it found before the install.
+openclaw_version() { hash -r; command -v openclaw >/dev/null || return 0; openclaw --version 2>/dev/null | head -1 || true; }
+# The fork commit of a package: from its name (tools/openclaw-fork-build.sh names it openclaw-<version>-<commit>.tgz),
+# else from dist/build-info.json inside the package ($2, when at hand). Empty when neither names one.
+package_commit() {
+  local b="${1##*/}"; b="${b%%[?#]*}"
+  if [[ "$b" =~ ^openclaw-.+-([0-9a-f]{7,40})\.tgz$ ]]; then echo "${BASH_REMATCH[1]}"; return 0; fi
+  [[ -f "${2:-}" ]] || return 0
+  { tar -xOzf "$2" package/dist/build-info.json 2>/dev/null || true; } | sed -n 's/.*"commit": *"\([0-9a-f]\{7,40\}\)".*/\1/p' | head -1
+}
+# Does `openclaw --version` ($1) name this commit ($2)? Short and full hashes match by prefix.
+reports_commit() {
+  [[ "$1" =~ \(([0-9a-f]{7,40})\) ]] || return 1
+  local got="${BASH_REMATCH[1]}"
+  [[ "$2" == "$got"* || "$got" == "$2"* ]]
+}
+# After a replacement the openclaw on PATH must be the package just installed: the fork commit ($1, when known) or
+# the official version ($2). Otherwise the install stops loudly and the package is not marked as installed.
+verify_installed() {
+  local commit="$1" want_version="$2" what now
+  now="$(openclaw_version)"
+  if [[ -n "$commit" ]]; then
+    what="commit ${commit:0:7} ($3)"
+    reports_commit "$now" "$commit" && { echo "Installed: ${now} — the fork commit of the package."; return 0; }
+  elif [[ -n "$want_version" ]]; then
+    what="version $want_version"
+    [[ "$now" == *"$want_version"* ]] && { echo "Installed: ${now}."; return 0; }
+  else
+    echo "⚠ The package name carries no fork commit and the package no build-info.json: the installed version is not" >&2
+    echo "  checked. openclaw --version: ${now:-nothing}." >&2
+    return 0
+  fi
+  echo "✗ OpenClaw is not the package just installed." >&2
+  echo "  openclaw --version: ${now:-nothing (no openclaw on PATH)}" >&2
+  echo "  expected:           $what" >&2
+  echo "  openclaw on PATH:   $(command -v openclaw || echo none)" >&2
+  [[ -x "$prefix/bin/openclaw" && "$(command -v openclaw)" != "$prefix/bin/openclaw" ]] \
+    && echo "  $prefix/bin/openclaw --version: $("$prefix/bin/openclaw" --version 2>/dev/null | head -1 || true)" >&2
+  echo "  Causes: another openclaw earlier on PATH (which -a openclaw), install-cli.sh installed into another prefix," >&2
+  echo "  or the package was built from another commit than its name says (tools/openclaw-fork-build.sh)." >&2
+  echo "  The Gateway runs whatever openclaw is installed now. The package is NOT marked as installed: fix the cause" >&2
+  echo "  and run installer/install.sh again." >&2
+  return 1
+}
 if (( ! uninstall )) && [[ -n "${WORKBENCH_OPENCLAW_PACKAGE:-}" ]]; then
   want="${WORKBENCH_OPENCLAW_PACKAGE_SHA256:-}"
   [[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "WORKBENCH_OPENCLAW_PACKAGE is set, but WORKBENCH_OPENCLAW_PACKAGE_SHA256 is missing or not a sha256." >&2; exit 1; }
   mark="$prefix/workbench/openclaw-package.sha256"
   kept="$prefix/workbench/openclaw-package.tgz" previous="$prefix/workbench/openclaw-package.previous.tgz"
   sha() { (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1; }
-  if [[ "$(cat "$mark" 2>/dev/null)" == "$want" ]]; then
+  pkg_commit="$(package_commit "$WORKBENCH_OPENCLAW_PACKAGE" "$kept")"
+  installed=0; [[ "$(cat "$mark" 2>/dev/null)" == "$want" ]] && installed=1
+  # The mark says so, but another openclaw runs (replaced by hand, or an older failed install): install it again.
+  if (( installed )) && [[ -n "$pkg_commit" ]] && ! reports_commit "$(openclaw_version)" "$pkg_commit"; then
+    echo "OpenClaw from the fork is marked installed ($want), but openclaw --version says '$(openclaw_version)', not"
+    echo "commit ${pkg_commit:0:7}: installing the package again."
+    installed=0
+  fi
+  if (( installed )); then
     echo "OpenClaw from the fork is already installed ($want)."
     # Installed before the copies were kept: keep it now, if the package is still at hand.
     if (( ! dry )) && [[ ! -f "$kept" && -f "$WORKBENCH_OPENCLAW_PACKAGE" && "$(sha "$WORKBENCH_OPENCLAW_PACKAGE")" == "$want" ]]; then
@@ -291,6 +345,7 @@ if (( ! uninstall )) && [[ -n "${WORKBENCH_OPENCLAW_PACKAGE:-}" ]]; then
     fi
   elif (( dry )); then
     echo "[dry-run] would install OpenClaw from the fork: $WORKBENCH_OPENCLAW_PACKAGE"
+    echo "[dry-run] OpenClaw: $(openclaw_version | grep . || echo "not installed") → ${WORKBENCH_OPENCLAW_PACKAGE##*/}"
   else
     ptmp="$(mktemp -d)"
     if [[ "$WORKBENCH_OPENCLAW_PACKAGE" =~ ^https:// ]]; then
@@ -305,13 +360,16 @@ if (( ! uninstall )) && [[ -n "${WORKBENCH_OPENCLAW_PACKAGE:-}" ]]; then
     fi
     got="$(sha "$ptmp/openclaw.tgz")"
     [[ "$got" == "$want" ]] || { echo "Fork package: sha256 $got, expected $want — not installing." >&2; rm -rf "$ptmp"; exit 1; }
+    [[ -n "$pkg_commit" ]] || pkg_commit="$(package_commit "" "$ptmp/openclaw.tgz")"
     pause_chats "the replacement"
+    echo "OpenClaw: $(openclaw_version | grep . || echo "not installed") → ${WORKBENCH_OPENCLAW_PACKAGE##*/}${pkg_commit:+ (commit ${pkg_commit:0:7})}"
     echo "Installing OpenClaw from the fork (sha256 $got) with the official install-cli.sh…"
     backup_before_replace
     ide_agents_note "and will keep the old OpenClaw files"
     get_install_cli "$ptmp/install-cli.sh"
     echo "install-cli.sh sha256: $( (sha256sum "$ptmp/install-cli.sh" 2>/dev/null || shasum -a 256 "$ptmp/install-cli.sh") | cut -d' ' -f1)"
     replace_openclaw "$ptmp/install-cli.sh" "$ptmp/openclaw.tgz"
+    verify_installed "$pkg_commit" "" "${WORKBENCH_OPENCLAW_PACKAGE##*/}" || { rm -rf "$ptmp"; exit 1; }
     mkdir -p "$(dirname "$mark")" && echo "$want" > "$mark"
     if [[ ! -f "$kept" || "$(sha "$kept")" != "$want" ]]; then
       [[ -f "$kept" ]] && mv -f "$kept" "$previous"
@@ -353,6 +411,7 @@ elif (( dry )); then
   echo "[dry-run] would install OpenClaw $version into $prefix with the official install-cli.sh"
 else
   pause_chats "the replacement"
+  echo "OpenClaw: $(openclaw_version | grep . || echo "not installed") → $version"
   echo "Installing OpenClaw $version into $prefix (official install-cli.sh)…"
   backup_before_replace
   ide_agents_note "and will keep the old OpenClaw files"
@@ -361,6 +420,7 @@ else
   # Download to a file, not `| bash`: an interrupted download will not run half a script.
   echo "install-cli.sh sha256: $( (sha256sum "$tmp/install-cli.sh" 2>/dev/null || shasum -a 256 "$tmp/install-cli.sh") | cut -d' ' -f1)"
   replace_openclaw "$tmp/install-cli.sh" "$version"
+  verify_installed "" "$version" || exit 1
   ide_agents_note "with the replaced OpenClaw files"
   # Now the official package: patches and settings treat it as such. The kept fork copies stay for a return.
   rm -f "$fork_mark"
