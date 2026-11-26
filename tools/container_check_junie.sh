@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Part of tools/validate_in_docker.sh, runs inside the container with the Gateway running: JetBrains Junie as an
 # ACP agent (WORKBENCH_JUNIE). The real Junie is not run here — the tools/fake_junie_acp.py stand-in replaces it.
-# Checked: the installer installed acpx, registered junie and wrote the owner's rules block to ~/.junie/AGENTS.md;
+# Checked: the installer installed acpx, registered junie and wrote the main model's rules and memory block to ~/.junie/AGENTS.md;
 # in a chat `/acp spawn junie --bind here` (sent as the Control UI owner sends it, with operator.admin) binds the
 # chat to Junie, the next message goes to `junie --acp=true` and Junie's reply lands in the same chat.
 echo "==== junie"
@@ -17,7 +17,10 @@ print(f"JUNIE_ACPX_COMMAND={0 if acpx.get('args') == ['--acp=true'] and 'WORKBEN
 print(f"JUNIE_ACP_ALLOWED={0 if 'junie' in c.get('acp', {}).get('allowedAgents', []) else 1}")
 rules = os.path.expanduser("~/.junie/AGENTS.md")
 text = open(rules).read() if os.path.isfile(rules) else ""
-print(f"JUNIE_OWNER_RULES={0 if 'ai-workbench:agent-rules begin' in text and '~/.claude/CLAUDE.md' in text else 1}")
+# The block names the main runtime's memory (installer/agent-rules.mjs): Claude Code files or OpenClaw's workspace.
+runtime = os.environ.get("WORKBENCH_DEFAULT_RUNTIME", "").strip().lower()
+expect = "~/.claude/CLAUDE.md" if runtime == "claude-cli" else "OpenClaw agent workspace"
+print(f"JUNIE_OWNER_RULES={0 if 'ai-workbench:agent-rules begin' in text and expect in text else 1}")
 PY
 pkg=$(dirname "$(dirname "$(readlink -f "$(command -v openclaw)")")")
 [[ -f "$pkg/package.json" ]] || pkg=$(find ~/.openclaw/tools -maxdepth 5 -type d -path '*node_modules/openclaw' | head -1)
