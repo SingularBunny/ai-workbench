@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { agentRulesBlock, agentRulesSteps, applyRulesBlock, mainMemoryRuntime, removeRulesBlock, RULES_BEGIN, RULES_END } from "../agent-rules.mjs";
+import { AGENT_RULES_TARGETS, agentRulesBlock, agentRulesSteps, applyRulesBlock, mainMemoryRuntime, REMOTE_ACP_AGENTS, removeRulesBlock, RULES_BEGIN, RULES_END } from "../agent-rules.mjs";
+import * as REAL from "../../openclaw/workbench.config.mjs";
 import { formatPlan, mergeManifest, uninstallPlan } from "../lib.mjs";
 
 const home = "/home/u";
 const file = "/home/u/.junie/AGENTS.md";
-const steps = (files, { env = { WORKBENCH_JUNIE: "/bin/junie" }, links = [] } = {}) =>
-  agentRulesSteps({ env, home, read: (f) => files[f] ?? null, isLink: (f) => links.includes(f) });
+const steps = (files, { env = { WORKBENCH_JUNIE: "/bin/junie" }, links = [], real = {} } = {}) =>
+  agentRulesSteps({ env, home, read: (f) => files[f] ?? null, isLink: (f) => links.includes(f), realpath: (f) => real[f] ?? f });
 
 test("agent rules: with a Claude CLI main model the block points at Claude's rules, memory and lesson format", () => {
   const b = agentRulesBlock("claude-cli");
@@ -81,4 +82,27 @@ test("agent rules: the manifest keeps the first record and uninstall removes the
   assert.deepEqual([rm.file, rm.created], [file, true]);
   assert.ok(plan.indexOf(rm) < plan.findIndex((s) => s.kind === "remove-dir"));
   assert.match(formatPlan(steps({})), /ACP agent rules\s+Junie \/home\/u\/\.junie\/AGENTS\.md {2}create/);
+});
+
+test("agent rules: never into the main runtime's own rules file, also through a linked folder", () => {
+  // ~/.junie linked to ~/.claude: ~/.junie/AGENTS.md is not itself a link, but it is not Junie's own file either.
+  const real = { [file]: "/home/u/.claude/CLAUDE.md" };
+  const [claude] = steps({}, { env: { WORKBENCH_JUNIE: "/j", WORKBENCH_DEFAULT_RUNTIME: "claude-cli" }, real });
+  assert.equal(claude.kind, "skip");
+  assert.match(claude.reason, /main runtime's own rules file \(Claude Code\)/);
+  // The same folder link with another main runtime: CLAUDE.md is then not the main model's file.
+  const [codex] = steps({}, { env: { WORKBENCH_JUNIE: "/j", WORKBENCH_DEFAULT_RUNTIME: "codex-cli" }, real });
+  assert.equal(codex.kind, "agent-rules");
+  const [own] = steps({}, { env: { WORKBENCH_JUNIE: "/j", WORKBENCH_DEFAULT_RUNTIME: "codex-cli" }, real: { [file]: "/home/u/.codex/AGENTS.md" } });
+  assert.equal(own.kind, "skip");
+});
+
+test("agent rules: every ACP agent the installer registers has a rules target or is marked remote", () => {
+  const env = { WORKBENCH_JUNIE: "/j", WORKBENCH_VM_SSH: "me@vm" };
+  const acp = Object.fromEntries(REAL.settings({ home: "/h", sep: "/", env })).acp;
+  const local = AGENT_RULES_TARGETS.map((t) => t.id);
+  for (const id of acp.allowedAgents) assert.ok(local.includes(id) || Object.hasOwn(REMOTE_ACP_AGENTS, id), id);
+  for (const t of AGENT_RULES_TARGETS) assert.ok(acp.allowedAgents.includes(t.id), `${t.id} is registered`);
+  // A remote agent gets no block on this machine.
+  assert.deepEqual(steps({}, { env: { WORKBENCH_VM_SSH: "me@vm" } }), []);
 });

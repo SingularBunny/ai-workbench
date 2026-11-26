@@ -60,6 +60,12 @@ Nothing is written into your repositories. Your own text in `~/.junie/AGENTS.md`
 is; a re-run of the installer only updates the block, and uninstall removes it. If `~/.junie/AGENTS.md` is a
 symbolic link (for example to your main model's rules file), the installer leaves it alone and says so: the block would
 land in the linked file. Replace the link with a file, or copy the block from `installer/agent-rules.mjs` by hand.
+The installer also never writes the block into the main runtime's own rules file (`~/.claude/CLAUDE.md`,
+`~/.codex/AGENTS.md` or the OpenClaw workspace `AGENTS.md`), even when `~/.junie` is a linked folder that leads there.
+
+The block goes to every ACP agent the installer registers on this machine; today that is Junie. Claude CLI on a
+remote VM (`WORKBENCH_VM_SSH`, [Remote VM](../install/remote-vm.md)) gets no block: its rules file is on the VM, and
+the memory paths would point at the VM's home, not at your main model's memory.
 
 **Claude skills in Junie.** Junie offers to import Claude Code's skills, commands and plugins (it copies them).
 Links keep one copy instead: `~/.junie/skills/<name>` → `~/.claude/skills/<name>`, `~/.junie/commands` →

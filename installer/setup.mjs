@@ -532,8 +532,14 @@ async function main() {
       firstLine: readText(realpathSync(openclawBin)).split("\n", 1)[0], execPath: process.execPath,
       siblingNode: [path.join(path.dirname(openclawBin), "node")].find(existsSync) }) }));
   // ACP agents (Junie): the owner's rules and memory, a managed block in the agent's global instructions file.
+  // realpath of a file that may not exist yet: its nearest existing folder resolved, the rest appended.
+  const realpathOf = (f) => {
+    for (let dir = f, rest = []; ; rest.unshift(path.basename(dir)), dir = path.dirname(dir)) {
+      try { return path.join(realpathSync(dir), ...rest); } catch { if (dir === path.dirname(dir)) return f; }
+    }
+  };
   plan.push(...agentRulesSteps({ env, home, read: (f) => (existsSync(f) ? readFileSync(f, "utf8") : null),
-    isLink: (f) => { try { return lstatSync(f).isSymbolicLink(); } catch { return false; } } }));
+    isLink: (f) => { try { return lstatSync(f).isSymbolicLink(); } catch { return false; } }, realpath: realpathOf }));
   // Claude Code's own proxy (WORKBENCH_CLAUDE_CODE_PROXY): the env block of ~/.claude/settings.json.
   const claudeSettings = path.join(home, ".claude", "settings.json");
   plan.push(...claudeCodeProxySteps({ value: env.WORKBENCH_CLAUDE_CODE_PROXY, file: claudeSettings,

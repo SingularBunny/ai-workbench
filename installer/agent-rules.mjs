@@ -89,9 +89,31 @@ export function mainMemoryRuntime(env = {}) {
   return id && Object.hasOwn(MAIN_MEMORY_ADAPTERS, id) ? id : "openclaw";
 }
 
+/**
+ * ACP agents the installer registers (openclaw/workbench.config.mjs, acp.allowedAgents) that run on this machine,
+ * with the env variable that registers each and its global instructions file under the home folder. Only agents
+ * the installer registers get a block: OpenClaw runs no other ACP agent (acp.allowedAgents is an allowlist).
+ * A new ACP agent in workbench.config.mjs gets an entry here or in REMOTE_ACP_AGENTS (installer/test checks it).
+ */
 export const AGENT_RULES_TARGETS = [
+  // Junie reads AGENTS.md, .junie/AGENTS.md and the global ~/.junie/AGENTS.md (docs/integrations/junie.md).
   { id: "junie", name: "Junie", when: "WORKBENCH_JUNIE", file: [".junie", "AGENTS.md"] },
 ];
+
+/**
+ * ACP agents the installer registers that run on another machine: their instructions file is there, and the
+ * memory paths of the block would point at that machine's home, not at the main model's memory. No block.
+ */
+export const REMOTE_ACP_AGENTS = {
+  claude: { name: "Claude CLI on a remote VM", when: "WORKBENCH_VM_SSH" },
+};
+
+/** The main runtime's own rules files: an agent's file that is one of them (or a link to one) gets no block. */
+export const MAIN_RULES_FILES = {
+  "claude-cli": [[".claude", "CLAUDE.md"]],
+  codex: [[".codex", "AGENTS.md"]],
+  openclaw: [[".openclaw", "workspace", "AGENTS.md"]],
+};
 
 export const RULES_BEGIN = "<!-- ai-workbench:agent-rules begin (written by the ai-workbench installer; edit outside this block) -->";
 export const RULES_END = "<!-- ai-workbench:agent-rules end -->";
@@ -145,10 +167,13 @@ export function removeRulesBlock(text) {
 /**
  * Install steps, one per configured agent. read(file): the text, or null when the file does not exist;
  * isLink(file): a symbolic link (an AGENTS.md linked to ~/.claude/CLAUDE.md would put the block into CLAUDE.md,
- * so a link is left alone with a reason).
+ * so a link is left alone with a reason); realpath(file): the file with every linked folder resolved (also for
+ * a file that does not exist yet), so that a file inside a linked folder is not the main runtime's own file either.
  */
-export function agentRulesSteps({ env, home, read, isLink }) {
+export function agentRulesSteps({ env, home, read, isLink, realpath = (f) => f }) {
   const steps = [];
+  const runtime = mainMemoryRuntime(env);
+  const own = new Set((MAIN_RULES_FILES[runtime] ?? []).map((f) => realpath(path.join(home, ...f))));
   for (const t of AGENT_RULES_TARGETS) {
     if (!String(env[t.when] ?? "").trim()) continue;
     const file = path.join(home, ...t.file);
@@ -157,8 +182,12 @@ export function agentRulesSteps({ env, home, read, isLink }) {
       steps.push({ kind: "skip", id, reason: "a symbolic link (to your own rules file?); add the owner's rules block by hand, see docs/integrations/junie.md" });
       continue;
     }
+    if (own.has(realpath(file))) {
+      steps.push({ kind: "skip", id, reason: `the main runtime's own rules file (${MAIN_MEMORY_ADAPTERS[runtime].label}): it already has the owner's rules` });
+      continue;
+    }
     const before = read(file);
-    const text = applyRulesBlock(before ?? "", agentRulesBlock(mainMemoryRuntime(env)));
+    const text = applyRulesBlock(before ?? "", agentRulesBlock(runtime));
     if (text === before) { steps.push({ kind: "agent-rules", id, file, note: "already up to date" }); continue; }
     steps.push({ kind: "agent-rules", id, file, text, created: before === null,
       note: before === null ? "create with the owner's rules block" : findBlock(before) ? "update the owner's rules block" : "add the owner's rules block; your text stays" });
