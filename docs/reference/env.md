@@ -214,7 +214,7 @@ Claude CLI on a VM: user@host from ~/.ssh/config. The VM needs claude-agent-acp,
 
 ### `WORKBENCH_JUNIE`
 
-JetBrains Junie CLI as an ACP agent ([integrations/junie.md](../integrations/junie.md)): the full path to junie, for example /home/you/.local/bin/junie. Registers Junie as the ACP agent junie (/acp spawn junie in a chat); its turns spend JetBrains AI credits. Log in to Junie yourself first (run junie once). Installs the acpx plugin and adds the owner's rules block to ~/.junie/AGENTS.md (Claude Code's rules and memory; your own text there stays).
+JetBrains Junie CLI as an ACP agent ([integrations/junie.md](../integrations/junie.md)): the full path to junie, for example /home/you/.local/bin/junie. Registers Junie as the ACP agent junie (/acp spawn junie in a chat); its turns spend JetBrains AI credits. Log in to Junie yourself first (run junie once). Installs the acpx plugin and adds the owner's rules block to ~/.junie/AGENTS.md (the main model's rules and memory, by `WORKBENCH_DEFAULT_RUNTIME`; your own text there stays).
 
 ### `WORKBENCH_PROXY_POOL`
 

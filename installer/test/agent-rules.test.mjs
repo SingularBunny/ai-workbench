@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { agentRulesBlock, agentRulesSteps, applyRulesBlock, removeRulesBlock, RULES_BEGIN, RULES_END } from "../agent-rules.mjs";
+import { agentRulesBlock, agentRulesSteps, applyRulesBlock, mainMemoryRuntime, removeRulesBlock, RULES_BEGIN, RULES_END } from "../agent-rules.mjs";
 import { formatPlan, mergeManifest, uninstallPlan } from "../lib.mjs";
 
 const home = "/home/u";
@@ -9,14 +9,29 @@ const file = "/home/u/.junie/AGENTS.md";
 const steps = (files, { env = { WORKBENCH_JUNIE: "/bin/junie" }, links = [] } = {}) =>
   agentRulesSteps({ env, home, read: (f) => files[f] ?? null, isLink: (f) => links.includes(f) });
 
-test("agent rules: the block points at the owner's rules and memory, the lesson format and the real goal", () => {
-  const b = agentRulesBlock();
+test("agent rules: with a Claude CLI main model the block points at Claude's rules, memory and lesson format", () => {
+  const b = agentRulesBlock("claude-cli");
   assert.ok(b.startsWith(RULES_BEGIN) && b.endsWith(RULES_END));
-  for (const s of ["~/.claude/CLAUDE.md", "AGENTS.md", "CLAUDE.md", "~/.claude/projects/<slug>/memory/MEMORY.md",
-    "-home-me-src-my-app", "metadata:", "type: feedback", "**Why:**", "**How to apply:**", "where the owner will see it"]) {
+  for (const s of ["main model (Claude Code)", "~/.claude/CLAUDE.md", "AGENTS.md", "CLAUDE.md",
+    "~/.claude/projects/<slug>/memory/MEMORY.md", "-home-me-src-my-app", "metadata:", "type: feedback", "**Why:**",
+    "**How to apply:**", "where the owner will see it"]) {
     assert.ok(b.includes(s), s);
   }
   assert.doesNotMatch(b, /Junie|JetBrains/, "vendor-neutral wording");
+});
+
+test("agent rules: the block follows the main runtime (WORKBENCH_DEFAULT_RUNTIME), OpenClaw's memory by default", () => {
+  assert.equal(mainMemoryRuntime({ WORKBENCH_DEFAULT_RUNTIME: "claude-cli" }), "claude-cli");
+  assert.equal(mainMemoryRuntime({ WORKBENCH_DEFAULT_RUNTIME: "codex-cli" }), "codex");
+  assert.equal(mainMemoryRuntime({ WORKBENCH_DEFAULT_RUNTIME: "something-new" }), "openclaw");
+  assert.equal(mainMemoryRuntime({}), "openclaw");
+  const openclaw = agentRulesBlock();
+  assert.match(openclaw, /main model \(OpenClaw\)/);
+  assert.match(openclaw, /MEMORY\.md/);
+  assert.doesNotMatch(openclaw, /~\/\.claude/);
+  assert.match(agentRulesBlock("codex"), /~\/\.codex\/AGENTS\.md/);
+  const [claude] = steps({}, { env: { WORKBENCH_JUNIE: "/bin/junie", WORKBENCH_DEFAULT_RUNTIME: "claude-cli" } });
+  assert.equal(claude.text, agentRulesBlock("claude-cli") + "\n");
 });
 
 test("agent rules: no Junie, no step; a new file is created with the block", () => {
