@@ -57,11 +57,23 @@ the real goal where you will see it, not by passing tests alone. Change `WORKBEN
 installer to point the block at another main model.
 
 Nothing is written into your repositories. Your own text in `~/.junie/AGENTS.md` outside the markers stays as it
-is; a re-run of the installer only updates the block, and uninstall removes it. If `~/.junie/AGENTS.md` is a
-symbolic link (for example to your main model's rules file), the installer leaves it alone and says so: the block would
-land in the linked file. Replace the link with a file, or copy the block from `installer/agent-rules.mjs` by hand.
-The installer also never writes the block into the main runtime's own rules file (`~/.claude/CLAUDE.md`,
-`~/.codex/AGENTS.md` or the OpenClaw workspace `AGENTS.md`), even when `~/.junie` is a linked folder that leads there.
+is; a re-run of the installer only updates the block, and uninstall removes it.
+
+With `claude-cli` or `codex-cli` as the main runtime, the block also carries a copy of the main global rules
+(`~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`) under the heading "generated copy of …; edit the original". Edit
+the original: every run of the installer refreshes the copy. If your own text in `~/.junie/AGENTS.md` already
+includes those rules, the copy is left out.
+
+**`~/.junie/AGENTS.md` as a link to the main rules file.** If it is a symbolic link to the main runtime's own rules
+file (for example `~/.junie/AGENTS.md` → `~/.claude/CLAUDE.md`), the installer replaces the link with a file of its
+own: the block with the copy of those rules. The linked file itself is never written. The install manifest records
+the old link, and uninstall puts it back (unless you added your own text to the file; then the file stays, without
+the block). A link to any other file is left alone, and the installer says so: add the block there by hand from
+`installer/agent-rules.mjs`.
+
+The installer never writes the block into the main runtime's own rules file (`~/.claude/CLAUDE.md`,
+`~/.codex/AGENTS.md` or the OpenClaw workspace `AGENTS.md`), also not when `~/.junie` is a linked folder that leads
+there; that case is skipped with a reason.
 
 The block goes to every ACP agent the installer registers on this machine; today that is Junie. Claude CLI on a
 remote VM (`WORKBENCH_VM_SSH`, [Remote VM](../install/remote-vm.md)) gets no block: its rules file is on the VM, and

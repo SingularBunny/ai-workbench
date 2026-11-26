@@ -42,10 +42,12 @@ export function mergeManifest(prev, { config, plugins, ide = {}, links = {}, tim
     if (!Object.keys(m.claudeEnv).length) delete m.claudeEnv;
   }
   Object.assign(m.links, links);
-  // ACP agent rules files that got our block: { file → { created } }; the first record says whether we created the file.
+  // ACP agent rules files that got our block: { file → { created, link? } }; the first record says whether we created
+  // the file. link: the symbolic link the installer replaced with a file, kept from whichever install replaced it.
   for (const [file, v] of Object.entries(agentRules)) {
     m.agentRules ||= {};
     if (!(file in m.agentRules)) m.agentRules[file] = v;
+    else if (v.link && !m.agentRules[file].link) m.agentRules[file] = { ...m.agentRules[file], link: v.link };
   }
   // Timer: our own unit files; an earlier timer with the same name is not ours and is not recorded.
   for (const [name, v] of Object.entries(timers)) if (!(name in m.timers)) m.timers[name] = v;
@@ -132,7 +134,8 @@ export function uninstallPlan(manifest, { workbenchDir, renames = [] }) {
   }
   // The owner's rules block in ACP agents' instruction files; the file goes too if we created it and it is left empty.
   for (const [file, v] of Object.entries(manifest.agentRules || {})) {
-    steps.push({ kind: "agent-rules-remove", id: file, file, created: Boolean(v.created), note: "remove the owner's rules block" });
+    steps.push({ kind: "agent-rules-remove", id: file, file, created: Boolean(v.created), ...(v.link ? { link: v.link } : {}),
+      note: v.link ? `remove the owner's rules block and restore the link to ${v.link}` : "remove the owner's rules block" });
   }
   steps.push({ kind: "remove-dir", id: workbenchDir, dir: workbenchDir });
   steps.push({ kind: "check", id: "config validate", argv: ["config", "validate"] });

@@ -9,7 +9,8 @@
 // between the markers below; text outside the block stays as the user wrote it. Uninstall removes the block, and
 // the file too when the install created it and nothing else is left in it.
 //
-// Pure functions, no I/O: setup.mjs reads and writes the files.
+// Plan functions take read/isLink/readlink/realpath and do no I/O; writeAgentRules and removeAgentRules write.
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const FEEDBACK_FORMAT = [
@@ -118,9 +119,25 @@ export const MAIN_RULES_FILES = {
 export const RULES_BEGIN = "<!-- ai-workbench:agent-rules begin (written by the ai-workbench installer; edit outside this block) -->";
 export const RULES_END = "<!-- ai-workbench:agent-rules end -->";
 
-/** The block: what the agent must read, where to save lessons, and when a task counts as done. */
-export function agentRulesBlock(runtime = "openclaw") {
+/**
+ * The main runtime's global rules file, whose copy the block can carry (one file for all projects; OpenClaw's
+ * rules live in a per-agent workspace, so it has none).
+ */
+export const MAIN_GLOBAL_RULES = {
+  "claude-cli": [".claude", "CLAUDE.md"],
+  codex: [".codex", "AGENTS.md"],
+};
+
+const COPY_BEGIN = (from) => `### Owner's global rules (generated copy of \`${from}\`; edit the original, the installer refreshes this copy)`;
+
+/**
+ * The block: what the agent must read, where to save lessons, and when a task counts as done. copy: { from, text }
+ * — the main runtime's global rules inlined after the pointers (an agent whose file replaced a link to them).
+ */
+export function agentRulesBlock(runtime = "openclaw", copy = null) {
   const adapter = MAIN_MEMORY_ADAPTERS[runtime] ?? MAIN_MEMORY_ADAPTERS.openclaw;
+  // The copy must not end the block early: our markers inside it are dropped.
+  const copied = copy && String(copy.text ?? "").split(RULES_BEGIN).join("").split(RULES_END).join("").trim();
   return [
     RULES_BEGIN,
     "## Owner's rules and memory",
@@ -133,6 +150,7 @@ export function agentRulesBlock(runtime = "openclaw") {
     "- **Done.** Say a task is done only after you checked the real goal where the owner will see it: the running",
     "  program, the page in the browser, the live chat. Passing tests or a command that exited 0 are evidence, not",
     "  the result. If you could not check the goal, say what is left unverified.",
+    ...(copied ? ["", COPY_BEGIN(copy.from), "", copied] : []),
     RULES_END,
   ].join("\n");
 }
@@ -164,33 +182,93 @@ export function removeRulesBlock(text) {
   return rest ? `${rest}\n` : "";
 }
 
+const normalize = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
+
 /**
- * Install steps, one per configured agent. read(file): the text, or null when the file does not exist;
- * isLink(file): a symbolic link (an AGENTS.md linked to ~/.claude/CLAUDE.md would put the block into CLAUDE.md,
- * so a link is left alone with a reason); realpath(file): the file with every linked folder resolved (also for
- * a file that does not exist yet), so that a file inside a linked folder is not the main runtime's own file either.
+ * Install steps, one per configured agent. read(file): the text, or null when the file does not exist (it follows
+ * links; it never writes); isLink(file): a symbolic link; readlink(file): what the link points at, as written;
+ * realpath(file): the file with every link resolved (also for a file that does not exist yet).
+ *
+ * - A link to the main runtime's own rules file (~/.junie/AGENTS.md → ~/.claude/CLAUDE.md) is replaced by a file of
+ *   its own: the block with a copy of those rules. The step carries `link` (the old link) for the manifest, so
+ *   uninstall puts the link back. The linked file itself is never written.
+ * - Another link, or a file inside a linked folder that leads to the main rules file: left alone with a reason.
+ * - A regular file: the block appended or updated, the user's text kept; it carries the copy of the main global
+ *   rules too, unless the user's text already includes them.
  */
-export function agentRulesSteps({ env, home, read, isLink, realpath = (f) => f }) {
+export function agentRulesSteps({ env, home, read, isLink, readlink = () => null, realpath = (f) => f }) {
   const steps = [];
   const runtime = mainMemoryRuntime(env);
   const own = new Set((MAIN_RULES_FILES[runtime] ?? []).map((f) => realpath(path.join(home, ...f))));
+  const globalRules = MAIN_GLOBAL_RULES[runtime];
+  const globalFile = globalRules && path.join(home, ...globalRules);
+  const globalText = globalFile ? read(globalFile) : null;
+  const copy = globalText?.trim() ? { from: `~/${globalRules.join("/")}`, text: globalText } : null;
   for (const t of AGENT_RULES_TARGETS) {
     if (!String(env[t.when] ?? "").trim()) continue;
     const file = path.join(home, ...t.file);
     const id = `${t.name} ${file}`;
     if (isLink(file)) {
-      steps.push({ kind: "skip", id, reason: "a symbolic link (to your own rules file?); add the owner's rules block by hand, see docs/integrations/junie.md" });
+      const target = realpath(file);
+      if (!own.has(target)) {
+        steps.push({ kind: "skip", id, reason: "a symbolic link to another file; add the owner's rules block there by hand, see docs/integrations/junie.md" });
+        continue;
+      }
+      const linkCopy = { from: copy?.from ?? target, text: read(target) ?? "" };
+      steps.push({ kind: "agent-rules", id, file, text: applyRulesBlock("", agentRulesBlock(runtime, linkCopy)), created: false,
+        link: readlink(file) ?? target, note: `replace the link to ${target} with a file: the owner's rules block and a copy of those rules (the linked file is not changed)` });
       continue;
     }
     if (own.has(realpath(file))) {
-      steps.push({ kind: "skip", id, reason: `the main runtime's own rules file (${MAIN_MEMORY_ADAPTERS[runtime].label}): it already has the owner's rules` });
+      steps.push({ kind: "skip", id, reason: `the main runtime's own rules file (${MAIN_MEMORY_ADAPTERS[runtime].label}) through a linked folder: it already has the owner's rules` });
       continue;
     }
     const before = read(file);
-    const text = applyRulesBlock(before ?? "", agentRulesBlock(runtime));
+    const mine = normalize(removeRulesBlock(before ?? ""));
+    const withCopy = copy && !(mine && mine.includes(normalize(copy.text))) ? copy : null;
+    const text = applyRulesBlock(before ?? "", agentRulesBlock(runtime, withCopy));
     if (text === before) { steps.push({ kind: "agent-rules", id, file, note: "already up to date" }); continue; }
     steps.push({ kind: "agent-rules", id, file, text, created: before === null,
       note: before === null ? "create with the owner's rules block" : findBlock(before) ? "update the owner's rules block" : "add the owner's rules block; your text stays" });
   }
   return steps;
+}
+
+export const isSymlink = (f) => { try { return lstatSync(f).isSymbolicLink(); } catch { return false; } };
+
+/**
+ * Writes an agent's rules file. A step that replaces a link (step.link) removes the link first, so the write lands
+ * in a file of its own and never in the linked file; any other link is not written through.
+ */
+export function writeAgentRules(step) {
+  if (isSymlink(step.file)) {
+    if (!step.link) throw new Error("became a symbolic link since the plan; left alone");
+    unlinkSync(step.file);
+  }
+  mkdirSync(path.dirname(step.file), { recursive: true });
+  writeFileSync(step.file, step.text);
+}
+
+/**
+ * Uninstall of an agent's rules block: the block goes, the user's text stays. A file that replaced a link becomes
+ * the link again when nothing but the block is in it (else it stays, with a note); a file we created and left
+ * empty is removed. Returns a note for the user, or "".
+ */
+export function removeAgentRules(step) {
+  if (isSymlink(step.file)) return "";
+  const exists = existsSync(step.file);
+  const rest = exists ? removeRulesBlock(readFileSync(step.file, "utf8")) : "";
+  if (step.link) {
+    if (rest) {
+      writeFileSync(step.file, rest);
+      return `${step.file}: your own text is in it, so the link to ${step.link} is not restored`;
+    }
+    if (exists) unlinkSync(step.file);
+    mkdirSync(path.dirname(step.file), { recursive: true });
+    symlinkSync(step.link, step.file);
+    return "";
+  }
+  if (!exists) return "";
+  if (!rest && step.created) rmSync(step.file, { force: true }); else writeFileSync(step.file, rest);
+  return "";
 }

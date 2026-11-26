@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import { acpLaunch, applyAcp, defaultPluginsRoot, applyClaudeEnv, batchEnvVarSteps, claudeCodeProxySteps, proxySteps, bridgeAdoptionSteps, buildPlan, localPluginPackage, marketHealth, pluginUiSteps, keepPinnedBases, chatsCwdSteps, chromeDataDirs, backupSteps, chromeHostFile, chromeHostSteps, gatewayStopTimeoutSteps, gpuEmbeddingsSteps, forkPresetSteps, parseVulkanDevices, chatsProjectsStep, bridgeRootSteps, profileEnv, setEnvLines, unquoteEnv, projectsHooksStep, groupsHooksStep, chatsTimerSteps, skillCollisions, skillLinkSteps, checkPluginDeps, checksumFor, configBefore, ensureGatewayToken, formatPlan, hookSteps, ideSteps, isGitUrl, profileSource, profileTarget, mainSteps, sharedMemorySteps, makeWhich, mcpSteps, mergeManifest, mergeProfile, parseDependencies, pluginRenameSteps, projectSteps, acpCwdSteps, knowledgeSteps, keepLinkedOwn, staleLoadPathSteps, freeProviderSteps, dictationSteps, ttsSteps, modelProvidersToRefresh, removeEnvLines, renameManifest, repoSteps, staleVersions, touchedBy, uninstallPlan, winQuote } from "./lib.mjs";
 import { hasKnowledge, knowledgeFolders, knowledgeTextTimerSteps, projectKnowledgeDirs, withTextCopies } from "./knowledge.mjs";
 import { chatFileFolderSteps } from "./chat-files.mjs";
-import { agentRulesSteps, removeRulesBlock } from "./agent-rules.mjs";
+import { agentRulesSteps, isSymlink, removeAgentRules, writeAgentRules } from "./agent-rules.mjs";
 import { formatSystemTools, systemToolsPlan } from "./system-tools.mjs";
 import * as PUBLIC from "../openclaw/workbench.config.mjs";
 const { OPENCLAW_VERSION, PLUGIN_RENAMES } = PUBLIC;
@@ -146,7 +146,7 @@ function recordManifest(plan) {
   const timers = Object.fromEntries(plan.filter((s) => s.kind === "timer").map((s) => [s.id,
     Object.keys(s.files).some(existsSync) ? { existed: true } : { absent: true, files: Object.keys(s.files) }]));
   const claudeEnv = Object.fromEntries(plan.filter((s) => s.kind === "claude-env").map((s) => [s.file, s.recorded]));
-  const agentRules = Object.fromEntries(plan.filter((s) => s.kind === "agent-rules" && s.text).map((s) => [s.file, { created: s.created }]));
+  const agentRules = Object.fromEntries(plan.filter((s) => s.kind === "agent-rules" && s.text).map((s) => [s.file, { created: s.created, ...(s.link ? { link: s.link } : {}) }]));
   const chromeHost = plan.some((s) => s.kind === "chrome-host")
     ? (chromeDataDirs(process.platform, home).some((d) => existsSync(chromeHostFile(d))) ? { existed: true } : { absent: true }) : undefined;
   mkdirSync(workbenchDir, { recursive: true });
@@ -238,12 +238,7 @@ async function uninstall() {
     }
     if (step.kind === "dropin-remove") { for (const f of step.files) rmSync(f, { force: true }); continue; }
     if (step.kind === "agent-rules-remove") {
-      try {
-        if (existsSync(step.file) && !lstatSync(step.file).isSymbolicLink()) {
-          const rest = removeRulesBlock(readText(step.file));
-          if (!rest && step.created) rmSync(step.file, { force: true }); else writeFileSync(step.file, rest);
-        }
-      } catch (e) { failed++; console.error(`✗ ${step.id}: ${e.message}`); }
+      try { const note = removeAgentRules(step); if (note) console.log(`  ${note}`); } catch (e) { failed++; console.error(`✗ ${step.id}: ${e.message}`); }
       continue;
     }
     if (step.kind === "claude-env") {
@@ -539,7 +534,7 @@ async function main() {
     }
   };
   plan.push(...agentRulesSteps({ env, home, read: (f) => (existsSync(f) ? readFileSync(f, "utf8") : null),
-    isLink: (f) => { try { return lstatSync(f).isSymbolicLink(); } catch { return false; } }, realpath: realpathOf }));
+    isLink: isSymlink, readlink: (f) => { try { return readlinkSync(f); } catch { return null; } }, realpath: realpathOf }));
   // Claude Code's own proxy (WORKBENCH_CLAUDE_CODE_PROXY): the env block of ~/.claude/settings.json.
   const claudeSettings = path.join(home, ".claude", "settings.json");
   plan.push(...claudeCodeProxySteps({ value: env.WORKBENCH_CLAUDE_CODE_PROXY, file: claudeSettings,
@@ -678,8 +673,7 @@ async function main() {
     }
     if (step.kind === "agent-rules") {
       if (step.text) {
-        try { mkdirSync(path.dirname(step.file), { recursive: true }); writeFileSync(step.file, step.text); }
-        catch (e) { failed++; console.error(`✗ ${step.id}: ${e.message}`); }
+        try { writeAgentRules(step); } catch (e) { failed++; console.error(`✗ ${step.id}: ${e.message}`); }
       }
       continue;
     }
