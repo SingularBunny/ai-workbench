@@ -329,8 +329,12 @@ if (( ! uninstall )) && [[ -n "${WORKBENCH_OPENCLAW_PACKAGE:-}" ]]; then
   mark="$prefix/workbench/openclaw-package.sha256"
   kept="$prefix/workbench/openclaw-package.tgz" previous="$prefix/workbench/openclaw-package.previous.tgz"
   sha() { (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1; }
-  pkg_commit="$(package_commit "$WORKBENCH_OPENCLAW_PACKAGE" "$kept")"
   installed=0; [[ "$(cat "$mark" 2>/dev/null)" == "$want" ]] && installed=1
+  # The commit comes from the package name, else from the kept copy, but only when that copy is this package.
+  pkg_commit="$(package_commit "$WORKBENCH_OPENCLAW_PACKAGE")"
+  if [[ -z "$pkg_commit" && -f "$kept" ]] && (( installed )) && [[ "$(sha "$kept")" == "$want" ]]; then
+    pkg_commit="$(package_commit "" "$kept")"
+  fi
   # The mark says so, but another openclaw runs (replaced by hand, or an older failed install): install it again.
   if (( installed )) && [[ -n "$pkg_commit" ]] && ! reports_commit "$(openclaw_version)" "$pkg_commit"; then
     echo "OpenClaw from the fork is marked installed ($want), but openclaw --version says '$(openclaw_version)', not"
@@ -360,7 +364,7 @@ if (( ! uninstall )) && [[ -n "${WORKBENCH_OPENCLAW_PACKAGE:-}" ]]; then
     fi
     got="$(sha "$ptmp/openclaw.tgz")"
     [[ "$got" == "$want" ]] || { echo "Fork package: sha256 $got, expected $want — not installing." >&2; rm -rf "$ptmp"; exit 1; }
-    [[ -n "$pkg_commit" ]] || pkg_commit="$(package_commit "" "$ptmp/openclaw.tgz")"
+    pkg_commit="$(package_commit "$WORKBENCH_OPENCLAW_PACKAGE" "$ptmp/openclaw.tgz")"
     pause_chats "the replacement"
     echo "OpenClaw: $(openclaw_version | grep . || echo "not installed") → ${WORKBENCH_OPENCLAW_PACKAGE##*/}${pkg_commit:+ (commit ${pkg_commit:0:7})}"
     echo "Installing OpenClaw from the fork (sha256 $got) with the official install-cli.sh…"
