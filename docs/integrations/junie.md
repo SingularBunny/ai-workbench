@@ -11,7 +11,8 @@ the way to use those credits from OpenClaw.
    and `~/.local/bin/junie`).
 2. Log in: run `~/.local/bin/junie` once and sign in with your JetBrains account. Junie keeps the login itself.
 3. Set `WORKBENCH_JUNIE` in `~/.openclaw/.env` to the full path of `junie` and run the installer again. It installs
-   `acpx` and registers Junie as the ACP agent `junie`. With the OpenClaw fork, install `acpx` from the same fork
+   `acpx`, registers Junie as the ACP agent `junie` and gives it your rules and memory
+   ([Owner's rules and memory](#owners-rules-and-memory)). With the OpenClaw fork, install `acpx` from the same fork
    too ([ACPX from the fork](../openclaw-fork.md#acpx-from-the-fork)).
 
 ## Use
@@ -35,10 +36,31 @@ there is no balance, only the licence.
 Junie works with its own permissions on the Gateway machine; OpenClaw's sandbox and read-only modes do not apply
 to it. The model is Junie's (its own settings or `--model`), not the OpenClaw agent's.
 
-**Claude rules and skills in Junie.** Junie offers to import Claude Code's rules, skills, commands and plugins
-(it copies them). Links keep one copy instead: `~/.junie/AGENTS.md` → `~/.claude/CLAUDE.md`,
-`~/.junie/skills/<name>` → `~/.claude/skills/<name>`, `~/.junie/commands` → `~/.claude/commands`. Claude Code's
-plugins (hooks, MCP servers) are made for Claude Code and are better left out.
+## Owner's rules and memory
+
+Junie reads its instructions only from `AGENTS.md` files (a project's `AGENTS.md` or `.junie/AGENTS.md`, and the
+global `~/.junie/AGENTS.md`), not from Claude Code's `CLAUDE.md` or its memory. So that the rules and lessons you
+gave Claude reach Junie too, the installer (with `WORKBENCH_JUNIE` set) keeps a block in `~/.junie/AGENTS.md`
+between the markers `<!-- ai-workbench:agent-rules begin … -->` and `<!-- ai-workbench:agent-rules end -->`.
+The block tells the agent:
+
+- to follow `~/.claude/CLAUDE.md`, and in a project without its own `AGENTS.md`, the project's `CLAUDE.md`;
+- to read the project's memory index `~/.claude/projects/<slug>/memory/MEMORY.md` and the files it lists that
+  concern the task (`<slug>` is the project path with every character other than a Latin letter or a digit
+  replaced by `-`, the way Claude Code names the folder);
+- when you correct it, to save the lesson as a memory file there in Claude Code's format (`name`,
+  `description`, `metadata.type`; **Why** and **How to apply**) and add a line to `MEMORY.md`, not only to say
+  it in the chat;
+- to call a task done only after checking the real goal where you will see it, not by passing tests alone.
+
+Nothing is written into your repositories. Your own text in `~/.junie/AGENTS.md` outside the markers stays as it
+is; a re-run of the installer only updates the block, and uninstall removes it. If `~/.junie/AGENTS.md` is a
+symbolic link (for example to `~/.claude/CLAUDE.md`), the installer leaves it alone and says so: the block would
+land in the linked file. Replace the link with a file, or copy the block from `installer/agent-rules.mjs` by hand.
+
+**Claude skills in Junie.** Junie offers to import Claude Code's skills, commands and plugins (it copies them).
+Links keep one copy instead: `~/.junie/skills/<name>` → `~/.claude/skills/<name>`, `~/.junie/commands` →
+`~/.claude/commands`. Claude Code's plugins (hooks, MCP servers) are made for Claude Code and are better left out.
 
 ## When JetBrains refuses the connection
 

@@ -159,7 +159,8 @@ export function formatPlan(steps) {
     "env-remove": "remove from .env",
     "chrome-host": "Chrome extension host", "chrome-host-remove": "remove Chrome host", "plugin-rename": "renamed plugins",
     backup: "backup", "backup-schedule": "backup schedule", dropin: "systemd drop-in", "dropin-remove": "remove drop-in",
-    "daemon-reload": "systemd reload", "claude-env": "Claude Code proxy" };
+    "daemon-reload": "systemd reload", "claude-env": "Claude Code proxy",
+    "agent-rules": "ACP agent rules", "agent-rules-remove": "remove agent rules" };
   return steps.filter((s) => !s.quiet).map((s) => {
     // An unknown step kind is printed as is: a plan that cannot be labelled is no reason to crash.
     const head = `  ${(title[s.kind] || s.kind).padEnd(22)} ${s.id}`;

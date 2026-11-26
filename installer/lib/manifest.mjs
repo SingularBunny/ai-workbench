@@ -22,7 +22,7 @@ export function touchedBy(plan) {
  * config: { key → {absent}|{value} }; ide: { "<file>#<agent name>" → {absent}|{value} };
  * links: { link → target }: our own symlinks; uninstall removes them if the target is unchanged.
  */
-export function mergeManifest(prev, { config, plugins, ide = {}, links = {}, timers = {}, chromeHost, env = [], dropEnv = false, claudeEnv = {} }, { now }) {
+export function mergeManifest(prev, { config, plugins, ide = {}, links = {}, timers = {}, chromeHost, env = [], dropEnv = false, claudeEnv = {}, agentRules = {} }, { now }) {
   const m = prev ? structuredClone(prev) : { version: MANIFEST_VERSION, createdAt: now, config: {}, plugins: {} };
   m.ide ||= {};
   m.links ||= {};
@@ -42,6 +42,11 @@ export function mergeManifest(prev, { config, plugins, ide = {}, links = {}, tim
     if (!Object.keys(m.claudeEnv).length) delete m.claudeEnv;
   }
   Object.assign(m.links, links);
+  // ACP agent rules files that got our block: { file → { created } }; the first record says whether we created the file.
+  for (const [file, v] of Object.entries(agentRules)) {
+    m.agentRules ||= {};
+    if (!(file in m.agentRules)) m.agentRules[file] = v;
+  }
   // Timer: our own unit files; an earlier timer with the same name is not ours and is not recorded.
   for (const [name, v] of Object.entries(timers)) if (!(name in m.timers)) m.timers[name] = v;
   for (const [k, v] of Object.entries(config)) if (!(k in m.config)) m.config[k] = v;
@@ -124,6 +129,10 @@ export function uninstallPlan(manifest, { workbenchDir, renames = [] }) {
   for (const [file, hashes] of Object.entries(manifest.claudeEnv || {})) {
     steps.push({ kind: "claude-env", id: `${file} env`, file, remove: Object.keys(hashes), hashes, recorded: null,
       note: `remove ${Object.keys(hashes).join(", ")} if unchanged` });
+  }
+  // The owner's rules block in ACP agents' instruction files; the file goes too if we created it and it is left empty.
+  for (const [file, v] of Object.entries(manifest.agentRules || {})) {
+    steps.push({ kind: "agent-rules-remove", id: file, file, created: Boolean(v.created), note: "remove the owner's rules block" });
   }
   steps.push({ kind: "remove-dir", id: workbenchDir, dir: workbenchDir });
   steps.push({ kind: "check", id: "config validate", argv: ["config", "validate"] });

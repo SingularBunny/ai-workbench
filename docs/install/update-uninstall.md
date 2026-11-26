@@ -21,7 +21,8 @@ previous value of every key it changes, and whether each plugin was installed be
 does not overwrite the previous values). Using it, uninstall restores the previous values or
 removes the keys, removes the plugins the installer installed (keeps the ones that were there
 before; does not touch linked plugin folders; anything still under a renamed plugin's old id goes
-too) and deletes `~/.openclaw/workbench`. **Left
+too), removes the owner's rules block from ACP agents' instruction files such as `~/.junie/AGENTS.md`
+(the file too, if the install created it and nothing else is in it) and deletes `~/.openclaw/workbench`. **Left
 untouched:** OpenClaw, `~/.openclaw/.env`, sessions, memory, agent workspaces, repository clones,
 scheduled tasks (remove your own with `openclaw automations rm <id>`). Project agents and
 `gateway.mode` are kept on purpose: OpenClaw deletes an agent only together with its workspace and
