@@ -73,8 +73,13 @@ import hashlib, json
 t = json.load(open("/tmp/catalog-ids.json"))["orchard"]
 d = hashlib.sha256(json.dumps(["claude", "gateway:local", None, t], separators=(",", ":")).encode()).hexdigest()
 ss = json.load(open("/tmp/projects-list.json"))["catalogs"][0]["hosts"][0]["sessions"]
-raise SystemExit(0 if any(s.get("sessionKey", "").startswith("agent:sad:") and s["sessionKey"].endswith(d) for s in ss) else 1)' 2>/dev/null; }
+copies = [s["sessionKey"] for s in ss if s.get("sessionKey", "").endswith(":catalog-import:" + d)]
+open("/tmp/projects-orchard-copies", "w").write(" ".join(copies))
+# Settled: the copy in sad and no other (a pass between import and bind, or a copy an interrupted pass left in main).
+raise SystemExit(0 if len(copies) == 1 and copies[0].startswith("agent:sad:") else 1)' 2>/dev/null; }
 for i in $(seq 1 30); do list; orchard_moved && break; sleep 3; done
+# One live copy of a chat: a second one (an import an interrupted pass left unbound in main) is a ghost draft for the owner.
+orchard_moved; echo "PROJECTS_ONE_COPY=$?"; echo "PROJECTS_ORCHARD_COPIES $(cat /tmp/projects-orchard-copies)"
 python3 - <<'PY2'
 import json
 ids = json.load(open("/tmp/catalog-ids.json"))
@@ -109,6 +114,7 @@ import json, sys
 keys = set(open("/tmp/projects-imported-keys").read().split())
 vis = {s["key"]: s.get("visibility") for s in json.load(sys.stdin)["sessions"]}
 print("PROJECTS_IMPORTED_VISIBILITY", sorted({str(vis.get(k)) for k in keys}), len(keys))
+for k in sorted(k for k in keys if vis.get(k) != "shared"): print("PROJECTS_IMPORTED_NOT_SHARED", vis.get(k), k)
 print(f"PROJECTS_IMPORTED_SHARED={0 if keys and all(vis.get(k) == "shared" for k in keys) else 1}")'
 # Clicking a row opens the same session; adopting again creates nothing.
 t=$(cat /tmp/projects-adopted-key)
@@ -388,17 +394,22 @@ cp /tmp/claude-stub.bak /home/tester/bin/claude
 # Archive and delete in OpenClaw: an adopted chat does not come back to the tree and is not adopted again;
 # "Restore" brings it back; the transcript file is intact; --readopt adopts it again.
 catalog_run() { adopt_run "$@" | grep -oE 'adopted [0-9]+'; }
-row_of() { list; python3 -c 'import json,sys; ss=json.load(open("/tmp/projects-list.json"))["catalogs"][0]["hosts"][0]["sessions"]; r=[s for s in ss if s["name"]==sys.argv[1]]; print(r[0].get("sessionKey","-") if r else "")' "$1"; }
+# Row of a chat by title; with an agent, only that agent's copy (a stray copy elsewhere must not be the one archived).
+row_of() { list; python3 -c 'import json,sys; ss=json.load(open("/tmp/projects-list.json"))["catalogs"][0]["hosts"][0]["sessions"]; a=sys.argv[2:] and f"agent:{sys.argv[2]}:"
+r=[s for s in ss if s["name"]==sys.argv[1] and (not a or s.get("sessionKey","").startswith(a))]; print(r[0].get("sessionKey","-") if r else "")' "$@"; }
+rows_named() { list; python3 -c 'import json,sys; ss=json.load(open("/tmp/projects-list.json"))["catalogs"][0]["hosts"][0]["sessions"]; print(" ".join("%s|%s" % (s.get("customGroup"), s.get("sessionKey", "-")) for s in ss if s["name"]==sys.argv[1]))' "$1"; }
 sid_of() { openclaw gateway call sessions.list --params '{"limit":500}' --json 2>/dev/null | python3 -c 'import json,sys; print(next((s["sessionId"] for s in json.load(sys.stdin)["sessions"] if s["key"]==sys.argv[1]), ""))' "$1"; }
-ck=$(row_of "Обрезка сада"); csid=$(sid_of "$ck")
+ck=$(row_of "Обрезка сада" sad); csid=$(sid_of "$ck"); echo "PROJECTS_ARCHIVE_TARGET $ck | all rows: $(rows_named "Обрезка сада")"
 openclaw gateway call sessions.patch --params "{\"key\":\"$ck\",\"expectedSessionId\":\"$csid\",\"archived\":true}" --json >/dev/null 2>&1
 [[ "$(catalog_run)" == "adopted 0" && -z "$(row_of "Обрезка сада")" ]]; echo "PROJECTS_ARCHIVED_STAYS_HIDDEN=$?"
 openclaw gateway call sessions.patch --params "{\"key\":\"$ck\",\"expectedSessionId\":\"$csid\",\"archived\":false}" --json >/dev/null 2>&1
 [[ "$(row_of "Обрезка сада")" == "$ck" ]]; echo "PROJECTS_RESTORED_VISIBLE=$?"
 openclaw gateway call sessions.patch --params "{\"key\":\"$ck\",\"expectedSessionId\":\"$csid\",\"archived\":true}" --json >/dev/null 2>&1
 openclaw gateway call sessions.delete --params "{\"key\":\"$ck\",\"expectedSessionId\":\"$csid\",\"archivedOnly\":true}" --json > /tmp/projects-del.json 2>&1
-grep -q '"ok": true' /tmp/projects-del.json; echo "PROJECTS_DELETED=$?"
-[[ "$(catalog_run)" == "adopted 0" && -z "$(row_of "Обрезка сада")" ]]; echo "PROJECTS_DELETED_STAYS_DELETED=$?"
+grep -q '"ok": true' /tmp/projects-del.json; d=$?; echo "PROJECTS_DELETED=$d"
+[[ $d == 0 ]] || echo "PROJECTS_DELETE_RESULT $(tr -d '\n' < /tmp/projects-del.json | cut -c1-400)"
+[[ "$(catalog_run)" == "adopted 0" && -z "$(row_of "Обрезка сада")" ]]; d=$?; echo "PROJECTS_DELETED_STAYS_DELETED=$d"
+[[ $d == 0 ]] || echo "PROJECTS_DELETED_ROWS_LEFT $(rows_named "Обрезка сада")"
 orchard=$(python3 -c 'import json;print(json.load(open("/tmp/catalog-ids.json"))["orchard"])')
 ls ~/.claude/projects/*/"$orchard.jsonl" >/dev/null 2>&1; echo "PROJECTS_DELETED_FILES_KEPT=$?"
 [[ "$(catalog_run --readopt "Обрезка сада")" == "adopted 1" && -n "$(row_of "Обрезка сада")" ]]; echo "PROJECTS_READOPT=$?"
