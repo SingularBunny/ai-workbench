@@ -22,6 +22,7 @@ import { hasKnowledge, knowledgeFolders, knowledgeTextTimerSteps, projectKnowled
 import { chatFileFolderSteps } from "./chat-files.mjs";
 import { agentRulesSteps, isSymlink, removeAgentRules, writeAgentRules } from "./agent-rules.mjs";
 import { formatSystemTools, systemToolsPlan } from "./system-tools.mjs";
+import { awaitGateway } from "./maintenance.mjs";
 import * as PUBLIC from "../openclaw/workbench.config.mjs";
 const { OPENCLAW_VERSION, PLUGIN_RENAMES } = PUBLIC;
 
@@ -596,6 +597,9 @@ async function main() {
   }
   let failed = 0;
   const markets = marketHealth();
+  // Only a Gateway that answered when the steps began is waited for: on a fresh install it may not run yet.
+  const gatewayWasUp = (await awaitGateway({ waitMs: 0, log: () => {} })) === "up";
+  const gatewayCheck = () => gatewayWasUp ? awaitGateway() : "up";
   for (const step of plan) {
     if (step.kind === "skip") continue;
     process.stdout.write(`\n→ ${step.kind} ${step.id}\n`);
@@ -734,12 +738,26 @@ async function main() {
       const refreshed = openclaw(["models", "list", "--refresh", "--provider", provider], { capture: true });
       if (refreshed.code !== 0) console.log(`  model catalog of ${provider} not refreshed: ${refreshed.out.trim().split("\n").slice(-1)[0] || `exit code ${refreshed.code}`}`);
     }
-    let r = step.exec ? run(step.exec, step.argv, { capture: !!step.expect }) : openclaw(step.argv, { capture: step.kind === "config" || step.kind === "config-batch" || !!step.tolerant });
+    const runStep = () => step.exec ? run(step.exec, step.argv, { capture: !!step.expect }) : openclaw(step.argv, { capture: step.kind === "config" || step.kind === "config-batch" || !!step.tolerant });
+    let r = runStep();
     // A runtime plugin comes from ClawHub, which at times does not answer in time: two more tries, 15 s apart.
     for (let attempt = 2; step.kind === "runtime" && r.code !== 0 && attempt <= 3; attempt++) {
+      if (await gatewayCheck() === "down") break;
       console.log(`  retrying ${step.id} in 15 s (attempt ${attempt} of 3)`);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15000);
       r = openclaw(step.argv, { capture: false });
+    }
+    // An OpenClaw step that failed because the Gateway stopped answering is run again once it answers; a Gateway
+    // that stays silent stops the install here instead of failing every later step by timeout.
+    if (!step.exec && r.code !== 0) {
+      const gateway = await gatewayCheck();
+      if (gateway === "back") r = runStep();
+      if (gateway === "down") {
+        const left = plan.slice(plan.indexOf(step)).filter((s) => s.kind !== "skip").length;
+        failed += left;
+        console.error(`✗ ${step.kind} ${step.id}: the Gateway stopped answering; ${left} step(s) not run. Check \`openclaw gateway status\` and re-run the installer.`);
+        break;
+      }
     }
     // `config set` rejects a model its offline check cannot find; models of npm-installed providers (Groq) fail it even
     // after a catalog refresh, while `models set` saves them with a warning. So such a default model goes through it.

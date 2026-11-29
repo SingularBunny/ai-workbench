@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { enterMaintenance, exitMaintenance, MAINTENANCE_TTL_MS, parseCallOutput } from "../maintenance.mjs";
+import { awaitGateway, enterMaintenance, exitMaintenance, MAINTENANCE_TTL_MS, parseCallOutput } from "../maintenance.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const status = (activeWork, activeTurns = activeWork) => ({ ok: true, result: { active: true, activeWork, activeTurns, blockers: [] } });
@@ -122,4 +122,18 @@ test("install.sh: a Gateway without maintenance mode runs setup as before", () =
   const r = runInstall({ gateway: "upstream" });
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(r.calls, ["call gateway.maintenance.enter", "setup"]);
+});
+
+test("a Gateway that stopped answering mid-install is waited for, bounded", async () => {
+  let t = 0;
+  const opts = { sleep: async (ms) => { t += ms; }, now: () => t, log: () => {}, pollMs: 15_000, waitMs: 60_000 };
+  const down = { ok: false, kind: "no-gateway", message: "ETIMEDOUT" };
+  assert.equal(await awaitGateway({ ...opts, call: () => ({ ok: true, result: {} }) }), "up");
+  assert.equal(await awaitGateway({ ...opts, call: () => ({ ok: false, kind: "error", message: "x" }) }), "up");
+  const replies = [down, down, down, { ok: true, result: {} }];
+  assert.equal(await awaitGateway({ ...opts, call: () => replies.shift() }), "back");
+  assert.equal(t, 45_000);
+  t = 0;
+  assert.equal(await awaitGateway({ ...opts, call: () => down }), "down");
+  assert.equal(t, 60_000);
 });

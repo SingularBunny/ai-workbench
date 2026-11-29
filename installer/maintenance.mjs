@@ -39,11 +39,32 @@ export function parseCallOutput(code, out) {
   return { ok: false, kind: "error", message };
 }
 
-/** `openclaw gateway call` as the installer runs it. */
+/** `openclaw gateway call` as the installer runs it. A call that hits its own time limit means the Gateway does not answer. */
 export function cliCall(method, params = {}) {
   const r = spawnSync("openclaw", ["gateway", "call", method, "--params", JSON.stringify(params), "--json"],
     { encoding: "utf8", stdio: "pipe", timeout: 60_000 });
+  if (r.error?.code === "ETIMEDOUT") return { ok: false, kind: "no-gateway", message: "no answer in 60 s" };
   return parseCallOutput(r.status ?? 1, `${r.stdout || ""}\n${r.stderr || ""}`);
+}
+
+export const DEFAULT_GATEWAY_WAIT_MIN = 45;
+
+/**
+ * After a failed step: is the Gateway still answering? A Gateway that stopped answering mid-install (it froze for
+ * 42 min once while installing a plugin, and every later step failed with ETIMEDOUT) is waited for, bounded.
+ * Returns "up" (it answers, the failure is the step's own), "back" (it answered again: retry the step) or "down".
+ */
+export async function awaitGateway({ call = cliCall, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now,
+  waitMs = DEFAULT_GATEWAY_WAIT_MIN * 60_000, pollMs = 15_000, log = console.log } = {}) {
+  const answers = () => { const r = call("health"); return r.ok || r.kind === "unsupported" || r.kind === "error"; };
+  if (answers()) return "up";
+  const started = now();
+  log(`  Gateway does not answer; waiting for it (up to ${Math.round(waitMs / 60_000)} min) before going on…`);
+  while (now() - started < waitMs) {
+    await sleep(pollMs);
+    if (answers()) { log(`  Gateway answers again after ${Math.round((now() - started) / 1000)} s`); return "back"; }
+  }
+  return "down";
 }
 
 const describeWork = (s) => `${s.activeTurns} agent turn(s), ${s.activeWork - s.activeTurns} queued turn(s) or reply delivery(ies)` +
