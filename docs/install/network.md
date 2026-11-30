@@ -106,11 +106,15 @@ an admin connection.
 It works like a browser proxy switcher (SwitchyOmega, FoxyProxy): a switch and the proxy in use at the
 top, a list of named proxies, and rules per site and per CLI backend.
 
-- **Proxy** — ON/OFF with **Turn off** / **Turn on**, and the default proxy with **Use this proxy**. Off means
-  OpenClaw connects directly; the confirmation lists what keeps a proxy anyway (a CLI backend set to its own
-  proxy, Claude Code's `settings.json`). These change `proxy.enabled` / `proxy.proxyUrl`: the Gateway restarts
-  by itself to apply them (after running agent turns finish) and the page reconnects.
-- **Proxies** — named proxies with their `scheme://host:port` (never the password). **Add proxy**, **Edit**
+- **Proxy** — one **Turn off** / **Turn on** for everything that uses a proxy: OpenClaw, Claude Code and Claude
+  chats, CLI backends, Junie, the answer judge and the installer. Nothing is deleted: the Claude Code keys get a
+  leading underscore, the addresses stay, and turning on restores them. The Gateway restarts by itself to apply it
+  (after running agent turns finish). **PARTLY ON** means some consumers still use a proxy. The default proxy is
+  changed with **Use this proxy**.
+- **Consumers** — the state of each, and a proxy for Claude Code, Junie and the judge: the default one, `direct`
+  or any profile.
+- **Models** — a profile for each model or provider; needs a fork Gateway with per-model proxies.
+- **Proxy profiles** — named proxies with their `scheme://host:port` (never the password). **Add proxy**, **Edit**
   (rename or type a new address), **Make default**, **Remove** (only when nothing uses it).
 - **Sites** — the hosts that go through a proxy or directly, and the rule for every other host. A site picks
   the default proxy, any listed proxy or `direct`; a listed proxy other than the default needs a fork Gateway
@@ -124,15 +128,15 @@ top, a list of named proxies, and rules per site and per CLI backend.
   to **Check** (the default one unless you pick another) and shows the HTTP status or error and the time.
   *Blocked directly, works via proxy → add to proxy list* means the host needs the proxy; **Add to sites**
   puts it into the Sites list (save to apply).
-- **Claude Code** — whether `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` are set in `~/.claude/settings.json`
-  and which listed proxy it is. The page does not change them; use `WORKBENCH_CLAUDE_CODE_PROXY`.
 
 The installer writes the proxy address and the routes on every run when `WORKBENCH_PROXY_URL` or
 `WORKBENCH_PROXY_ROUTES` is set in `~/.openclaw/.env`. So that a page change survives it, changing the
 default proxy, its address or the site rules on the page also writes `WORKBENCH_PROXY_URL` and
 `WORKBENCH_PROXY_ROUTES` in that file (only those lines). `WORKBENCH_PROXY_ROUTES` wins over
 `WORKBENCH_PROXY_HOSTS`; a profile that sets `WORKBENCH_PROXY_ROUTES` in its `ENV` still wins over `.env`.
-On/off, the proxy list and the CLI backend proxy are not installer keys and stay as they are.
+The switch is `WORKBENCH_PROXY_ENABLED=0` there: a reinstall keeps every proxy off (Claude Code keys someone switched
+off by hand with an underscore stay off too, unless it is `1`). The profiles, the model choices and the CLI backend
+proxy are not installer keys and stay as they are.
 
 ## Typical setup
 

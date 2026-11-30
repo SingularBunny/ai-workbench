@@ -9,6 +9,8 @@
 // (OpenClaw reads it itself, docs/gateway/config-secrets-env.md). A config key not
 // found in the openclaw 5f68d354 docs does not go here.
 
+import { proxySwitch } from "../installer/lib/proxy.mjs";
+
 export const OPENCLAW_VERSION = "2026.11.6";
 
 /** @param {{ home: string, sep: string, env: Record<string, string|undefined>, pluginsRoot?: string }} ctx */
@@ -146,18 +148,24 @@ export function settings(ctx) {
     // JetBrains answers 451 to Russia and 403 to some data-centre exits. WORKBENCH_JUNIE_PROXY (Linux, macOS) points
     // only Junie's process at a proxy of your own through env(1), since acpx agents take no environment of their own;
     // else, with WORKBENCH_PROXY_POOL, Junie runs through the aiwb-proxy-pool wrapper and its local proxy.
-    const viaProxy = ctx.env.WORKBENCH_JUNIE_PROXY && ctx.sep === "/";
-    const viaPool = ctx.env.WORKBENCH_PROXY_POOL && ctx.pluginsRoot;
-    const proxyVars = ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"].map((name) => `${name}=\${WORKBENCH_JUNIE_PROXY}`);
+    // WORKBENCH_JUNIE_PROXY=direct: no proxy, not the pool either. WORKBENCH_PROXY_ENABLED=0 (the Proxy page's switch)
+    // keeps the same command with the proxy off: variables with a leading underscore, --no-proxy for the pool.
+    const junieProxy = String(ctx.env.WORKBENCH_JUNIE_PROXY ?? "").trim();
+    const direct = /^direct$/i.test(junieProxy);
+    const proxyOff = proxySwitch(ctx.env.WORKBENCH_PROXY_ENABLED) === false;
+    const u = proxyOff ? "_" : "";
+    const viaProxy = junieProxy && !direct && ctx.sep === "/";
+    const viaPool = ctx.env.WORKBENCH_PROXY_POOL && ctx.pluginsRoot && !direct;
+    const proxyVars = ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"].map((name) => `${u}${name}=\${WORKBENCH_JUNIE_PROXY}`);
     // The fork's acpx (WORKBENCH_ACPX_PACKAGE) shows Junie's JetBrains AI credit balance in the Limits views: it asks
     // Junie's own /stats in a throwaway session (no model call) and caches it for 10 minutes. npm acpx rejects the key.
     const usage = ctx.env.WORKBENCH_ACPX_PACKAGE ? { usage: { command: "stats" } } : {};
     out.push(["plugins.entries.acpx.config.agents.junie", viaProxy
       ? { command: "/usr/bin/env", args: ["-u", "ALL_PROXY", "-u", "all_proxy", ...proxyVars,
-        "NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1", "${WORKBENCH_JUNIE}", "--acp=true"], ...usage }
+        `${u}NO_PROXY=localhost,127.0.0.1,::1`, `${u}no_proxy=localhost,127.0.0.1,::1`, "${WORKBENCH_JUNIE}", "--acp=true"], ...usage }
       : viaPool
         ? { command: [ctx.pluginsRoot, "aiwb-plugins", "proxy-pool", "bin", "junie-via-pool"].join(ctx.sep),
-          args: ["--junie", "${WORKBENCH_JUNIE}", "--acp=true"], ...usage }
+          args: [...(proxyOff ? ["--no-proxy"] : []), "--junie", "${WORKBENCH_JUNIE}", "--acp=true"], ...usage }
         : { command: "${WORKBENCH_JUNIE}", args: ["--acp=true"], ...usage }]);
   }
   // With the fork (F72) an agent a chat is handed to gets the chat so far, and its replies stay in the history the

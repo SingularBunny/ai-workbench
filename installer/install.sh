@@ -35,14 +35,15 @@ export PATH="$prefix/bin:$PATH"
 # cleaned, and a package that is no longer there is taken from these copies by its sha256 (rollback).
 if [[ -f "$prefix/.env" ]]; then
   while IFS='=' read -r k v; do
-    case "$k" in WORKBENCH_OPENCLAW_PACKAGE|WORKBENCH_OPENCLAW_PACKAGE_SHA256|WORKBENCH_BACKUP|WORKBENCH_PROXY_URL|WORKBENCH_PROXY_HOSTS|WORKBENCH_MAINTENANCE_WAIT_MIN|WORKBENCH_MAINTENANCE_EXIT_WAIT_SEC|WORKBENCH_DOCTOR_TIMEOUT_MIN|WORKBENCH_GATEWAY_START_MIN|WORKBENCH_INSTALL_CLI) [[ -n "${!k:-}" ]] || export "$k=$v" ;; esac
+    case "$k" in WORKBENCH_OPENCLAW_PACKAGE|WORKBENCH_OPENCLAW_PACKAGE_SHA256|WORKBENCH_BACKUP|WORKBENCH_PROXY_URL|WORKBENCH_PROXY_HOSTS|WORKBENCH_PROXY_ENABLED|WORKBENCH_MAINTENANCE_WAIT_MIN|WORKBENCH_MAINTENANCE_EXIT_WAIT_SEC|WORKBENCH_DOCTOR_TIMEOUT_MIN|WORKBENCH_GATEWAY_START_MIN|WORKBENCH_INSTALL_CLI) [[ -n "${!k:-}" ]] || export "$k=$v" ;; esac
   done < "$prefix/.env"
 fi
 # Downloads of this script (install-cli.sh, an https:// fork package) follow the optional network proxy of .env:
 # with WORKBENCH_PROXY_URL set, a host matching WORKBENCH_PROXY_HOSTS (comma-separated suffixes; unset, `*` or
 # `all` — every host) goes through it, everything else direct. No proxy URL — everything direct, as before.
-# WORKBENCH_PROXY_ROUTES is not read here. install-cli.sh itself downloads Node and npm packages and follows
+# WORKBENCH_PROXY_ENABLED=0 (the switch of the Proxy page) — everything direct. WORKBENCH_PROXY_ROUTES is not read here. install-cli.sh itself downloads Node and npm packages and follows
 # HTTPS_PROXY from the environment.
+case "${WORKBENCH_PROXY_ENABLED:-}" in 0|false|False|FALSE|no|No|NO|off|Off|OFF) unset WORKBENCH_PROXY_URL ;; esac
 proxy_for() {
   # tr, not ${x,,}: macOS ships bash 3.2, which has no case conversion.
   local url="${WORKBENCH_PROXY_URL:-}" hosts="${WORKBENCH_PROXY_HOSTS:-}" host h

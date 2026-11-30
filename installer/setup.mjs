@@ -17,7 +17,7 @@ import readline from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createHash } from "node:crypto";
-import { acpLaunch, applyAcp, defaultPluginsRoot, applyClaudeEnv, batchEnvVarSteps, claudeCodeProxySteps, proxySteps, bridgeAdoptionSteps, buildPlan, localPluginPackage, marketHealth, pluginUiSteps, keepPinnedBases, chatsCwdSteps, chromeDataDirs, backupSteps, chromeHostFile, chromeHostSteps, gatewayStopTimeoutSteps, gpuEmbeddingsSteps, forkPresetSteps, parseVulkanDevices, chatsProjectsStep, bridgeRootSteps, profileEnv, setEnvLines, unquoteEnv, projectsHooksStep, groupsHooksStep, chatsTimerSteps, skillCollisions, skillLinkSteps, checkPluginDeps, checksumFor, configBefore, ensureGatewayToken, formatPlan, hookSteps, ideSteps, isGitUrl, profileSource, profileTarget, mainSteps, sharedMemorySteps, makeWhich, mcpSteps, mergeManifest, mergeProfile, parseDependencies, pluginRenameSteps, projectSteps, acpCwdSteps, knowledgeSteps, keepLinkedOwn, staleLoadPathSteps, freeProviderSteps, dictationSteps, ttsSteps, modelProvidersToRefresh, removeEnvLines, renameManifest, repoSteps, staleVersions, touchedBy, uninstallPlan, winQuote } from "./lib.mjs";
+import { acpLaunch, applyAcp, defaultPluginsRoot, applyClaudeEnv, batchEnvVarSteps, claudeCodeProxySteps, proxySteps, proxySwitch, bridgeAdoptionSteps, buildPlan, localPluginPackage, marketHealth, pluginUiSteps, keepPinnedBases, chatsCwdSteps, chromeDataDirs, backupSteps, chromeHostFile, chromeHostSteps, gatewayStopTimeoutSteps, gpuEmbeddingsSteps, forkPresetSteps, parseVulkanDevices, chatsProjectsStep, bridgeRootSteps, profileEnv, setEnvLines, unquoteEnv, projectsHooksStep, groupsHooksStep, chatsTimerSteps, skillCollisions, skillLinkSteps, checkPluginDeps, checksumFor, configBefore, ensureGatewayToken, formatPlan, hookSteps, ideSteps, isGitUrl, profileSource, profileTarget, mainSteps, sharedMemorySteps, makeWhich, mcpSteps, mergeManifest, mergeProfile, parseDependencies, pluginRenameSteps, projectSteps, acpCwdSteps, knowledgeSteps, keepLinkedOwn, staleLoadPathSteps, freeProviderSteps, dictationSteps, ttsSteps, modelProvidersToRefresh, removeEnvLines, renameManifest, repoSteps, staleVersions, touchedBy, uninstallPlan, winQuote } from "./lib.mjs";
 import { hasKnowledge, knowledgeFolders, knowledgeTextTimerSteps, projectKnowledgeDirs, withTextCopies } from "./knowledge.mjs";
 import { chatFileFolderSteps } from "./chat-files.mjs";
 import { agentRulesSteps, isSymlink, removeAgentRules, writeAgentRules } from "./agent-rules.mjs";
@@ -477,7 +477,7 @@ async function main() {
         current: String(configValue("tts.providers.tts-local-cli.command") ?? "").includes(path.join(".openclaw", "workbench", "tts")) ? null : configValue("tts.provider") }) : []),
       // Network proxy (WORKBENCH_PROXY_URL / _HOSTS / _ROUTES): proxy.proxyUrl and, with the fork, per-host routes.
       ...proxySteps({ url: env.WORKBENCH_PROXY_URL, hosts: env.WORKBENCH_PROXY_HOSTS, routes: env.WORKBENCH_PROXY_ROUTES,
-        fork: Boolean(env.WORKBENCH_OPENCLAW_PACKAGE) }),
+        fork: Boolean(env.WORKBENCH_OPENCLAW_PACKAGE), enabled: proxySwitch(env.WORKBENCH_PROXY_ENABLED) }),
       // Chat file folders (WORKBENCH_CHAT_FILE_FOLDERS, per project chatFileFolders): with the fork, any file type there opens in the chat.
       ...chatFileFolderSteps({ global: env.WORKBENCH_CHAT_FILE_FOLDERS, projects: projectMeta, fork: Boolean(env.WORKBENCH_OPENCLAW_PACKAGE),
         home, exists: existsSync })] });
@@ -539,7 +539,8 @@ async function main() {
   // Claude Code's own proxy (WORKBENCH_CLAUDE_CODE_PROXY): the env block of ~/.claude/settings.json.
   const claudeSettings = path.join(home, ".claude", "settings.json");
   plan.push(...claudeCodeProxySteps({ value: env.WORKBENCH_CLAUDE_CODE_PROXY, file: claudeSettings,
-    text: existsSync(claudeSettings) ? readText(claudeSettings) : null, recorded: readManifest()?.claudeEnv?.[claudeSettings] || null }));
+    text: existsSync(claudeSettings) ? readText(claudeSettings) : null, recorded: readManifest()?.claudeEnv?.[claudeSettings] || null,
+    enabled: proxySwitch(env.WORKBENCH_PROXY_ENABLED) }));
   // OpenClaw Chrome extension: the native host through which it finds the local OpenClaw.
   plan.push(...chromeHostSteps({ value: env.WORKBENCH_CHROME_EXTENSION, platform: process.platform, home, exists: existsSync }));
   // Daily backup of the OpenClaw databases into a local Git repository (WORKBENCH_BACKUP).

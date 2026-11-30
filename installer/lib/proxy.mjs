@@ -40,6 +40,12 @@ function proxyHostList(raw) {
   return hosts.length ? { hosts } : { error: "no hosts" };
 }
 
+/** WORKBENCH_PROXY_ENABLED: false when off (0, false, no, off), true when set to anything else, null when unset. */
+export function proxySwitch(value) {
+  const text = String(value ?? "").trim();
+  return text ? !/^(0|false|no|off)$/i.test(text) : null;
+}
+
 /**
  * Network proxy of OpenClaw (`proxy.proxyUrl`) and, with the fork, which hosts use it
  * (`env.vars.OPENCLAW_PROXY_ROUTES`). From .env:
@@ -53,8 +59,9 @@ function proxyHostList(raw) {
  *   them redacted and is secret.
  * Without a proxy URL nothing is touched (an existing proxy config stays). The URL never appears in the plan:
  * the step shows REDACTED_PROXY_URL and is marked secret (its command output is not printed).
+ * enabled (proxySwitch): false also sets proxy.enabled=false, before the URL; the settings stay for turning it on.
  */
-export function proxySteps({ url, hosts, routes, fork }) {
+export function proxySteps({ url, hosts, routes, fork, enabled = null }) {
   const id = "network proxy";
   const fail = (reason) => [{ kind: "skip", id, reason }];
   url = (url || "").trim();
@@ -124,6 +131,9 @@ export function proxySteps({ url, hosts, routes, fork }) {
   } else if (value) {
     steps[0].warn = ["per-host routes need the OpenClaw fork (WORKBENCH_OPENCLAW_PACKAGE): all OpenClaw traffic goes through the proxy"];
   }
+  if (enabled === false) {
+    steps.unshift({ kind: "config", id: "proxy.enabled", note: "off (WORKBENCH_PROXY_ENABLED)", argv: ["config", "set", "proxy.enabled", "false", "--strict-json"] });
+  }
   return steps;
 }
 
@@ -139,9 +149,11 @@ export const valueHash = (v) => createHash("sha256").update(String(v)).digest("h
  * Claude Code's own proxy (WORKBENCH_CLAUDE_CODE_PROXY): `<url>` puts HTTPS_PROXY/HTTP_PROXY = url and
  * NO_PROXY = loopback into the `env` block of ~/.claude/settings.json, other keys untouched; `direct` removes
  * the keys the installer wrote (recorded: { key → hash }) if they still hold that value; unset — nothing.
- * text: the current file (null if missing).
+ * text: the current file (null if missing). enabled (proxySwitch): false keeps the proxy off: active keys get a
+ * leading underscore (_HTTPS_PROXY), the value for turning it on is kept under those names. Unset with keys
+ * already underscored (switched off by hand or on the Proxy page): left off.
  */
-export function claudeCodeProxySteps({ value, file, text, recorded = null }) {
+export function claudeCodeProxySteps({ value, file, text, recorded = null, enabled = null }) {
   const id = `${file} env`;
   value = (value || "").trim();
   if (!value) return [];
@@ -153,9 +165,20 @@ export function claudeCodeProxySteps({ value, file, text, recorded = null }) {
     if (!ours.length) return [];
     return [{ kind: "claude-env", id, file, remove: ours, hashes: recorded, recorded: null, note: `remove ${ours.join(", ")} (written by ai-workbench)` }];
   }
+  const on = (k) => typeof env[k] === "string" && env[k].trim() !== "";
   if (!httpUrl(value)) return [{ kind: "skip", id, reason: "WORKBENCH_CLAUDE_CODE_PROXY is not an http(s) URL or direct" }];
   const set = { HTTPS_PROXY: value, HTTP_PROXY: value, NO_PROXY: CLAUDE_CODE_NO_PROXY };
   const record = Object.fromEntries(Object.entries(set).map(([k, v]) => [k, valueHash(v)]));
+  const parked = on("_HTTPS_PROXY") || on("_HTTP_PROXY");
+  if (enabled === false) {
+    const park = CLAUDE_CODE_PROXY_KEYS.filter(on);
+    if (!park.length && parked) return [];
+    const fresh = park.length ? {} : Object.fromEntries(Object.entries(set).map(([k, v]) => [`_${k}`, v]));
+    return [{ kind: "claude-env", id, file, park, set: fresh, recorded: record, note: "proxy keys kept off (WORKBENCH_PROXY_ENABLED)" }];
+  }
+  if (enabled === null && parked && !on("HTTPS_PROXY") && !on("HTTP_PROXY")) {
+    return [{ kind: "skip", id, reason: "the proxy keys are switched off there (leading underscore); turn the proxy on on the Proxy page or set WORKBENCH_PROXY_ENABLED=1" }];
+  }
   if (Object.entries(set).every(([k, v]) => env[k] === v) && JSON.stringify(recorded) === JSON.stringify(record)) return [];
   const replaced = Object.keys(set).filter((k) => k in env && env[k] !== set[k] && !(recorded && recorded[k] === valueHash(env[k])));
   return [{ kind: "claude-env", id, file, set, recorded: record,
@@ -168,9 +191,21 @@ export function applyClaudeEnv(text, step) {
   const json = text && text.trim() ? JSON.parse(text) : {};
   const env = json.env && typeof json.env === "object" ? json.env : {};
   for (const k of step.remove || []) {
-    if (!step.hashes || (typeof env[k] === "string" && valueHash(env[k]) === step.hashes[k])) delete env[k];
+    // The same key switched off by the Proxy page (leading underscore) is the same value of ours.
+    for (const name of [k, `_${k}`]) {
+      if (name === k && !step.hashes) delete env[k];
+      else if (step.hashes && typeof env[name] === "string" && valueHash(env[name]) === step.hashes[k]) delete env[name];
+    }
   }
-  Object.assign(env, step.set || {});
+  for (const k of step.park || []) {
+    if (`_${k}` in env && env[`_${k}`] !== env[k]) env[`__${k}`] = env[`_${k}`];
+    env[`_${k}`] = env[k];
+    delete env[k];
+  }
+  for (const [k, v] of Object.entries(step.set || {})) {
+    if (env[`_${k}`] === v) delete env[`_${k}`];
+    env[k] = v;
+  }
   if (Object.keys(env).length) json.env = env;
   else delete json.env;
   return JSON.stringify(json, null, 2) + "\n";

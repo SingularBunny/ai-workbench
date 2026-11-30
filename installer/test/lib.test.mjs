@@ -1290,3 +1290,52 @@ test("marketHealth: a verified pinned HEAD forgives an earlier failed fetch", ()
   assert.equal(m.broken("official"), false);
   assert.equal(m.verified("official"), 0);
 });
+
+test("proxy switch: WORKBENCH_PROXY_ENABLED=0 keeps every consumer off on a reinstall; unset and 1 turn on", async () => {
+  const { applyClaudeEnv, claudeCodeProxySteps, proxySteps, proxySwitch } = await import("../lib.mjs");
+  const { settings } = await import("../../openclaw/workbench.config.mjs");
+  assert.deepEqual(["", undefined, "0", "Off", "1"].map(proxySwitch), [null, null, false, false, true]);
+  const url = "http://u:pw@127.0.0.1:3128";
+  const off = proxySteps({ url, hosts: "a.com", fork: true, enabled: false });
+  assert.deepEqual(off.map((s) => s.id), ["proxy.enabled", "proxy.proxyUrl", "env.vars.OPENCLAW_PROXY_ROUTES"]);
+  assert.equal(off[0].argv[3], "false");
+  assert.ok(!proxySteps({ url, hosts: "a.com", fork: true }).some((s) => s.id === "proxy.enabled"));
+  assert.deepEqual(proxySteps({ enabled: false }), []);
+
+  const file = "/h/.claude/settings.json";
+  const on = { env: { HTTPS_PROXY: url, HTTP_PROXY: url, NO_PROXY: "x", FOO: "1" }, model: "m" };
+  const parked = { env: { FOO: "1", _HTTPS_PROXY: url, _HTTP_PROXY: url, _NO_PROXY: "x" }, model: "m" };
+  const step = (json, enabled) => claudeCodeProxySteps({ value: url, file, text: JSON.stringify(json), enabled });
+  const [park] = step(on, false);
+  assert.ok(!park.note.includes("pw"));
+  assert.deepEqual(JSON.parse(applyClaudeEnv(JSON.stringify(on), park)), parked);
+  assert.deepEqual(step(parked, false), [], "a reinstall while off changes nothing");
+  assert.equal(step(parked, null)[0].kind, "skip", "switched off by hand stays off");
+  const back = JSON.parse(applyClaudeEnv(JSON.stringify(parked), step(parked, true)[0])).env;
+  assert.deepEqual([back.HTTPS_PROXY, back.HTTP_PROXY, back._HTTPS_PROXY, back._NO_PROXY], [url, url, undefined, "x"]);
+  // A fresh machine with the switch off keeps the value for turning it on.
+  const [fresh] = claudeCodeProxySteps({ value: url, file, text: null, enabled: false });
+  assert.deepEqual(Object.keys(JSON.parse(applyClaudeEnv(null, fresh)).env), ["_HTTPS_PROXY", "_HTTP_PROXY", "_NO_PROXY"]);
+  // Uninstall removes our value in either form.
+  const removed = applyClaudeEnv(applyClaudeEnv(null, fresh), { remove: Object.keys(fresh.recorded), hashes: fresh.recorded });
+  assert.deepEqual(JSON.parse(removed), {});
+
+  const junie = (env) => settings({ home: "/h", sep: "/", pluginsRoot: "/p", env: { WORKBENCH_JUNIE: "/bin/junie", ...env } })
+    .find(([k]) => k === "plugins.entries.acpx.config.agents.junie")[1];
+  const normal = junie({ WORKBENCH_JUNIE_PROXY: url });
+  const kept = junie({ WORKBENCH_JUNIE_PROXY: url, WORKBENCH_PROXY_ENABLED: "0" });
+  assert.deepEqual(kept.args.map((a) => a.replace(/^_(?=.*=)/, "")), normal.args);
+  assert.ok(kept.args.includes("_HTTPS_PROXY=${WORKBENCH_JUNIE_PROXY}") && !kept.args.some((a) => /^https?_proxy=/i.test(a)));
+  assert.deepEqual(junie({ WORKBENCH_JUNIE_PROXY: "direct", WORKBENCH_PROXY_POOL: "1" }).command, "${WORKBENCH_JUNIE}");
+  assert.equal(junie({ WORKBENCH_PROXY_POOL: "1", WORKBENCH_PROXY_ENABLED: "0" }).args[0], "--no-proxy");
+});
+
+test("install.sh: WORKBENCH_PROXY_ENABLED=0 makes its downloads direct", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const text = readFileSync(new URL("../install.sh", import.meta.url), "utf8");
+  const from = text.indexOf('case "${WORKBENCH_PROXY_ENABLED');
+  const body = text.slice(from, text.indexOf("fetch() {", from));
+  const run = (v) => spawnSync("bash", ["-c", `${body}\nproxy_for a.com`], { encoding: "utf8", env: { PATH: process.env.PATH, WORKBENCH_PROXY_URL: "http://p:1", ...(v === undefined ? {} : { WORKBENCH_PROXY_ENABLED: v }) } }).stdout.trim();
+  assert.deepEqual([run(undefined), run("1"), run("0"), run("off")], ["http://p:1", "http://p:1", "", ""]);
+});

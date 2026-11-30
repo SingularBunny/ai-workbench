@@ -174,10 +174,11 @@ Presets of the OpenClaw fork (needs `WORKBENCH_OPENCLAW_PACKAGE`), comma-separat
 
 ## Network and proxy
 
-### `WORKBENCH_PROXY_URL`, `WORKBENCH_PROXY_HOSTS`, `WORKBENCH_PROXY_ROUTES`
+### `WORKBENCH_PROXY_ENABLED`, `WORKBENCH_PROXY_URL`, `WORKBENCH_PROXY_HOSTS`, `WORKBENCH_PROXY_ROUTES`
 
 Network proxy ([install/network.md](../install/network.md)). The URL may hold credentials: the installer never prints it.
 
+- `WORKBENCH_PROXY_ENABLED` — 0 turns off every proxy set here and keeps the values (the Proxy page's switch writes it).
 - `WORKBENCH_PROXY_URL` — http(s) forward proxy for OpenClaw (proxy.proxyUrl). Empty: proxy config is not touched.
 - `WORKBENCH_PROXY_HOSTS` — with the fork, host suffixes that go through it, everything else direct; empty, \* or all — everything through the proxy (as with `HTTPS_PROXY`).
 - `WORKBENCH_PROXY_ROUTES` — full form, wins over HOSTS: &lt;hosts&gt;=&lt;proxy|direct|URL&gt;;\*=&lt;proxy|direct|URL&gt; (a URL other than `WORKBENCH_PROXY_URL` sends those sites through that proxy; needs a fork Gateway with per-site proxy URLs).
@@ -222,7 +223,7 @@ Any value: install the aiwb-proxy-pool plugin and run Junie through it. JetBrain
 
 ### `WORKBENCH_JUNIE_PROXY`
 
-A proxy for Junie alone (http://host:port; Linux, macOS), e.g. a VPN client that sends JetBrains hosts out through an exit JetBrains accepts. Wins over `WORKBENCH_PROXY_POOL` for Junie; the pool plugin stays installed.
+A proxy for Junie alone (http://host:port; Linux, macOS), e.g. a VPN client that sends JetBrains hosts out through an exit JetBrains accepts; direct: no proxy. Wins over `WORKBENCH_PROXY_POOL` for Junie; the pool plugin stays installed.
 
 ## Judge and evals
 
@@ -248,7 +249,7 @@ Upper limit of the judge's answer in tokens (default 4096); lower it for a provi
 
 ### `WORKBENCH_JUDGE_PROXY`
 
-Proxy for the judge only — if the provider is not reachable directly (OpenRouter returns 403 "Access denied by security policy", the Claude CLI returns 403 "Request not allowed" in some regions). The judge ignores the environment proxy.
+Proxy for the judge only — if the provider is not reachable directly (OpenRouter returns 403 "Access denied by security policy", the Claude CLI returns 403 "Request not allowed" in some regions). The judge ignores the environment proxy. Empty or direct: no proxy.
 
 ### `WORKBENCH_EVAL_MODEL`, `WORKBENCH_EVAL_BASE_URL`, `WORKBENCH_EVAL_API_KEY`, `WORKBENCH_EVAL_PROXY`
 

@@ -9,6 +9,9 @@ Changes of the OpenClaw fork are listed in its `FORK.md`, changes of the plugins
 
 ### Added
 
+- `WORKBENCH_PROXY_ENABLED=0` (written by the Proxy page's switch) keeps every proxy off on a reinstall without
+  deleting an address: OpenClaw, Claude Code, Junie, the judge and the installer's downloads. Claude Code proxy keys
+  switched off by hand (leading underscore) stay off; `WORKBENCH_JUNIE_PROXY=direct` runs Junie without a proxy.
 - Per-site proxies: a URL in `WORKBENCH_PROXY_ROUTES` other than `WORKBENCH_PROXY_URL` is passed to
   `OPENCLAW_PROXY_ROUTES` unchanged (redacted in the plan, its write prints no output), so a fork Gateway with
   per-site proxy URLs sends those sites through that proxy; before, two different URLs were refused
