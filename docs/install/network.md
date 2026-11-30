@@ -95,25 +95,35 @@ With the [fork](../openclaw-fork.md), the Control UI has a **Proxy** tab (plugin
 the installer turns on Custom plugin UI for it). Anyone connected can view it; saving and the check need
 an admin connection.
 
-- **Managed proxy** — the proxy address as `scheme://host:port` (never the password), whether it is
-  enabled and active in the running Gateway, and the state of the routes: *active*, *invalid* with the
-  reason (then everything goes through the proxy), or *unset* (everything through the proxy).
-- **Proxy routes** — the hosts that go through the proxy. Add a host (it covers its subdomains), switch
-  it between `proxy` and `direct`, remove it, and choose what happens to every other host. **Save…**
-  shows the resulting `OPENCLAW_PROXY_ROUTES` value and writes it after **Confirm**; it takes effect
-  without a restart.
-- **CLI backends** — which proxy each CLI agent backend gets now (`claude-cli` follows the route of
-  `api.anthropic.com`), and a list to set it per backend (`OPENCLAW_CLI_BACKEND_PROXY`).
-- **Check** — requests each listed host and common provider hosts directly and through the proxy and
-  shows the HTTP status or error and the time. *Blocked directly, works via proxy → add to proxy list*
-  means the host needs the proxy; **Add to list** puts it into the routes list (save to apply).
-- **Claude Code** — whether `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` are set in `~/.claude/settings.json`.
-  The page does not change them; use `WORKBENCH_CLAUDE_CODE_PROXY`.
+It works like a browser proxy switcher (SwitchyOmega, FoxyProxy): a switch and the proxy in use at the
+top, a list of named proxies, and rules per site and per CLI backend.
 
-The installer writes the routes on every run when `WORKBENCH_PROXY_URL` or `WORKBENCH_PROXY_ROUTES` is
-set in `~/.openclaw/.env`. A change made on the page is then replaced by the next install: put the same
-hosts into `WORKBENCH_PROXY_HOSTS` (or `WORKBENCH_PROXY_ROUTES`) to keep it. The page shows a notice when
-this applies.
+- **Proxy** — ON/OFF with **Turn off** / **Turn on**, and the default proxy with **Use this proxy**. Off means
+  OpenClaw connects directly; the confirmation lists what keeps a proxy anyway (a CLI backend set to its own
+  proxy, Claude Code's `settings.json`). These change `proxy.enabled` / `proxy.proxyUrl`: the Gateway restarts
+  by itself to apply them (after running agent turns finish) and the page reconnects.
+- **Proxies** — named proxies with their `scheme://host:port` (never the password). **Add proxy**, **Edit**
+  (rename or type a new address), **Make default**, **Remove** (only when nothing uses it).
+- **Sites** — the hosts that go through the default proxy or directly, and the rule for every other host.
+  OpenClaw routes its own traffic through one proxy, so a site picks the default proxy or `direct`; to send
+  these sites through another proxy, make it the default. **Save…** shows the resulting
+  `OPENCLAW_PROXY_ROUTES` and writes it after **Confirm**; it takes effect without a restart.
+- **CLI backends** — which proxy each CLI agent backend gets now (`claude-cli` follows the rule of
+  `api.anthropic.com`), and a list to set it per backend to the Gateway proxy, `direct` or any listed proxy
+  (`OPENCLAW_CLI_BACKEND_PROXY`, no restart).
+- **Check** — requests each listed host and common provider hosts directly and through the proxy picked next
+  to **Check** (the default one unless you pick another) and shows the HTTP status or error and the time.
+  *Blocked directly, works via proxy → add to proxy list* means the host needs the proxy; **Add to sites**
+  puts it into the Sites list (save to apply).
+- **Claude Code** — whether `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` are set in `~/.claude/settings.json`
+  and which listed proxy it is. The page does not change them; use `WORKBENCH_CLAUDE_CODE_PROXY`.
+
+The installer writes the proxy address and the routes on every run when `WORKBENCH_PROXY_URL` or
+`WORKBENCH_PROXY_ROUTES` is set in `~/.openclaw/.env`. So that a page change survives it, changing the
+default proxy, its address or the site rules on the page also writes `WORKBENCH_PROXY_URL` and
+`WORKBENCH_PROXY_ROUTES` in that file (only those lines). `WORKBENCH_PROXY_ROUTES` wins over
+`WORKBENCH_PROXY_HOSTS`; a profile that sets `WORKBENCH_PROXY_ROUTES` in its `ENV` still wins over `.env`.
+On/off, the proxy list and the CLI backend proxy are not installer keys and stay as they are.
 
 ## Typical setup
 
