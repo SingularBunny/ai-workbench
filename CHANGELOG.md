@@ -9,6 +9,11 @@ Changes of the OpenClaw fork are listed in its `FORK.md`, changes of the plugins
 
 ### Added
 
+- Per-site proxies: a URL in `WORKBENCH_PROXY_ROUTES` other than `WORKBENCH_PROXY_URL` is passed to
+  `OPENCLAW_PROXY_ROUTES` unchanged (redacted in the plan, its write prints no output), so a fork Gateway with
+  per-site proxy URLs sends those sites through that proxy; before, two different URLs were refused
+  ([Network](docs/install/network.md#rules)).
+
 - Code folder for ACP agents: `"acpCwd"` in a project's `project.json` sets `agents.entries.<id>.acp.cwd` (OpenClaw
   fork), so Junie or another ACP agent the project's chat is handed to starts in the project's code instead of its
   memory folder ([Projects](docs/features/projects.md#code-folder-for-acp-agents)).

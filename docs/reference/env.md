@@ -180,7 +180,7 @@ Network proxy ([install/network.md](../install/network.md)). The URL may hold cr
 
 - `WORKBENCH_PROXY_URL` — http(s) forward proxy for OpenClaw (proxy.proxyUrl). Empty: proxy config is not touched.
 - `WORKBENCH_PROXY_HOSTS` — with the fork, host suffixes that go through it, everything else direct; empty, \* or all — everything through the proxy (as with `HTTPS_PROXY`).
-- `WORKBENCH_PROXY_ROUTES` — full form, wins over HOSTS: &lt;hosts&gt;=&lt;proxy|direct|URL&gt;;\*=&lt;proxy|direct|URL&gt; (one proxy URL for OpenClaw's own traffic).
+- `WORKBENCH_PROXY_ROUTES` — full form, wins over HOSTS: &lt;hosts&gt;=&lt;proxy|direct|URL&gt;;\*=&lt;proxy|direct|URL&gt; (a URL other than `WORKBENCH_PROXY_URL` sends those sites through that proxy; needs a fork Gateway with per-site proxy URLs).
 
 ### `WORKBENCH_NPM_PROBE_URL`, `WORKBENCH_NPM_PROBE_SEC`
 

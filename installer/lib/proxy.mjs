@@ -12,8 +12,12 @@ export function batchEnvVarSteps(plan) {
   if (!env.length) return plan;
   const keys = env.map((s) => s.id);
   const ops = env.map((s) => ({ path: s.id, value: JSON.parse(s.argv[3]) }));
+  // A secret value (a proxy URL in the routes) keeps the whole write secret: its output is not printed.
+  const secret = env.some((s) => s.secret);
+  const warn = env.flatMap((s) => s.warn || []);
   const batch = { kind: "config-batch", id: keys.map((k) => k.slice("env.vars.".length)).join(", "), keys,
-    note: "env.vars", argv: ["config", "set", "--batch-json", JSON.stringify(ops)] };
+    note: "env.vars", argv: ["config", "set", "--batch-json", JSON.stringify(ops)],
+    ...(secret ? { secret: true } : {}), ...(warn.length ? { warn } : {}) };
   return [batch, ...plan.filter((s) => !env.includes(s))];
 }
 
@@ -42,8 +46,11 @@ function proxyHostList(raw) {
  * - WORKBENCH_PROXY_URL — http(s) proxy URL; WORKBENCH_PROXY_HOSTS — comma-separated host suffixes through
  *   the proxy, everything else direct; unset, `*` or `all` — everything through it, as with HTTPS_PROXY;
  * - WORKBENCH_PROXY_ROUTES — the full form, wins if set: `<hosts>=<proxy|direct|URL>;*=<proxy|direct|URL>`.
- *   The fork routes in-process traffic through one proxy, so every URL in it must be the same one; the
- *   installer stores it in proxy.proxyUrl and writes `proxy` in its place.
+ *   A URL equal to WORKBENCH_PROXY_URL (or, without it, the first URL in the rules, which becomes
+ *   proxy.proxyUrl) is written as `proxy`; any other URL is passed through unchanged: a fork with per-site
+ *   proxy URLs sends those sites through it (an older fork ignores routes with another URL and sends
+ *   everything through proxy.proxyUrl, so the step warns). Such routes hold a proxy URL: the step shows
+ *   them redacted and is secret.
  * Without a proxy URL nothing is touched (an existing proxy config stays). The URL never appears in the plan:
  * the step shows REDACTED_PROXY_URL and is marked secret (its command output is not printed).
  */
@@ -54,10 +61,13 @@ export function proxySteps({ url, hosts, routes, fork }) {
   hosts = (hosts || "").trim();
   routes = (routes || "").trim();
   let proxyUrl = url || null;
+  let otherProxyUrls = false;
   let value = null; // OPENCLAW_PROXY_ROUTES; "" = everything through the proxy
+  let shown = null; // value as the plan shows it (other proxy URLs redacted)
   if (routes) {
     const out = [];
-    let star = false, usesProxy = false;
+    const outShown = [];
+    let star = false, usesProxy = false, otherUrls = false;
     for (const [i, rule] of routes.split(";").map((r) => r.trim()).filter(Boolean).entries()) {
       const eq = rule.indexOf("=");
       const target = eq > 0 ? rule.slice(eq + 1).trim() : "";
@@ -71,21 +81,29 @@ export function proxySteps({ url, hosts, routes, fork }) {
         names.push(h.hosts[0]);
       }
       let to = target.toLowerCase();
+      let toShown = to;
       if (to !== "proxy" && to !== "direct") {
         if (!httpUrl(target)) return fail(`WORKBENCH_PROXY_ROUTES rule ${i + 1}: the target is not proxy, direct or an http(s) URL`);
-        if (proxyUrl && httpUrl(proxyUrl)?.href !== httpUrl(target).href) {
-          return fail("WORKBENCH_PROXY_ROUTES names more than one proxy URL (or one other than WORKBENCH_PROXY_URL); OpenClaw routes its own traffic through one proxy");
+        if (!proxyUrl) proxyUrl = target;
+        if (httpUrl(proxyUrl)?.href === httpUrl(target).href) {
+          to = toShown = "proxy";
+        } else {
+          // Another proxy for these sites: passed through as is (it may hold credentials).
+          to = target;
+          toShown = REDACTED_PROXY_URL;
+          otherUrls = true;
         }
-        proxyUrl = target;
-        to = "proxy";
       }
-      if (to === "proxy") usesProxy = true;
+      usesProxy ||= to !== "direct";
       out.push(`${names.join(",")}=${to}`);
+      outShown.push(`${names.join(",")}=${toShown}`);
     }
     if (!out.length) return fail("WORKBENCH_PROXY_ROUTES has no rules");
     if (!usesProxy) return fail("WORKBENCH_PROXY_ROUTES sends nothing through a proxy; the proxy config is left as it is");
     if (!proxyUrl) return fail("WORKBENCH_PROXY_ROUTES uses proxy but no proxy URL is set (WORKBENCH_PROXY_URL or a URL in a rule)");
     value = out.join(";");
+    shown = outShown.join(";");
+    otherProxyUrls = otherUrls;
   } else if (proxyUrl) {
     if (!hosts || /^(\*|all)$/i.test(hosts)) value = "";
     else {
@@ -100,8 +118,9 @@ export function proxySteps({ url, hosts, routes, fork }) {
   const steps = [{ kind: "config", id: "proxy.proxyUrl", note: REDACTED_PROXY_URL, secret: true,
     argv: ["config", "set", "proxy.proxyUrl", JSON.stringify(proxyUrl), "--strict-json"] }];
   if (fork) {
-    steps.push({ kind: "config", id: "env.vars.OPENCLAW_PROXY_ROUTES", note: value || "everything through the proxy",
-      argv: ["config", "set", "env.vars.OPENCLAW_PROXY_ROUTES", JSON.stringify(value), "--strict-json"] });
+    steps.push({ kind: "config", id: "env.vars.OPENCLAW_PROXY_ROUTES", note: (shown ?? value) || "everything through the proxy",
+      argv: ["config", "set", "env.vars.OPENCLAW_PROXY_ROUTES", JSON.stringify(value), "--strict-json"],
+      ...(otherProxyUrls ? { secret: true, warn: ["sites routed through a proxy other than proxy.proxyUrl need a fork Gateway with per-site proxy URLs; an older one ignores these routes and sends everything through proxy.proxyUrl"] } : {}) });
   } else if (value) {
     steps[0].warn = ["per-host routes need the OpenClaw fork (WORKBENCH_OPENCLAW_PACKAGE): all OpenClaw traffic goes through the proxy"];
   }

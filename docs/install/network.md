@@ -23,10 +23,14 @@ restarts the Gateway.
 
 - A host suffix matches the host itself and every subdomain (`example.com` → `api.example.com`),
   case-insensitively and on any port. `*` is every other host. The most specific match wins.
-- `proxy` is the proxy URL; `direct` connects without a proxy. A URL in a rule is stored as
-  `proxy.proxyUrl` and written as `proxy`, so the routes in the config hold no credentials.
-- OpenClaw routes its own traffic (providers, updates, plugins, web fetch, channels) through **one**
-  proxy URL. Rules that name two different URLs are refused with a reason in the plan.
+- `proxy` is the proxy URL; `direct` connects without a proxy. A URL equal to `WORKBENCH_PROXY_URL` (or,
+  without it, the first URL in the rules, which becomes `proxy.proxyUrl`) is written as `proxy`.
+- Any other URL sends those sites through that proxy (HTTP CONNECT; a `user:password@` in it is sent as
+  proxy authentication). It is passed to OpenClaw unchanged, so the routes then hold that URL: the plan
+  shows it as `<proxy URL>` and prints no output of that write. This needs a fork Gateway with per-site
+  proxy URLs; an older one ignores routes that name another URL and sends everything through
+  `proxy.proxyUrl` (the plan warns).
+- While the proxy is off (`proxy.enabled=false`), everything connects directly, these sites included.
 - Loopback (`localhost`, `127.0.0.1`) follows `proxy.loopbackMode` (default: direct).
 
 ### Examples
@@ -41,6 +45,10 @@ WORKBENCH_PROXY_HOSTS=api.example.com,models.example.org
 
 # Everything through the proxy except an internal host.
 WORKBENCH_PROXY_ROUTES=*=http://127.0.0.1:3128;intranet.example.com=direct
+
+# One site through a second proxy, everything else through the first.
+WORKBENCH_PROXY_URL=http://127.0.0.1:3128
+WORKBENCH_PROXY_ROUTES=api.example.com=http://user:password@10.0.0.2:8080;*=proxy
 ```
 
 ## The installer's own downloads
@@ -104,9 +112,10 @@ top, a list of named proxies, and rules per site and per CLI backend.
   by itself to apply them (after running agent turns finish) and the page reconnects.
 - **Proxies** — named proxies with their `scheme://host:port` (never the password). **Add proxy**, **Edit**
   (rename or type a new address), **Make default**, **Remove** (only when nothing uses it).
-- **Sites** — the hosts that go through the default proxy or directly, and the rule for every other host.
-  OpenClaw routes its own traffic through one proxy, so a site picks the default proxy or `direct`; to send
-  these sites through another proxy, make it the default. **Save…** shows the resulting
+- **Sites** — the hosts that go through a proxy or directly, and the rule for every other host. A site picks
+  the default proxy, any listed proxy or `direct`; a listed proxy other than the default needs a fork Gateway
+  with per-site proxy URLs (an older one offers only the default proxy or `direct`). While the proxy is off,
+  every site goes directly, whatever its rule. **Save…** shows the resulting
   `OPENCLAW_PROXY_ROUTES` and writes it after **Confirm**; it takes effect without a restart.
 - **CLI backends** — which proxy each CLI agent backend gets now (`claude-cli` follows the rule of
   `api.anthropic.com`), and a list to set it per backend to the Gateway proxy, `direct` or any listed proxy

@@ -1110,8 +1110,6 @@ test("network proxy: invalid input is skipped with a reason that does not show t
   for (const p of [
     { url: "socks5://127.0.0.1:1080" },
     { url: secret, hosts: "api.anthropic.com/v1" },
-    { routes: `a.com=${secret};b.com=http://10.0.0.2:8080` },
-    { url: "http://127.0.0.1:1", routes: `a.com=${secret}` },
     { routes: "a.com=proxy" },
     { routes: "a.com=direct" },
     { routes: `a.com=${secret};*=maybe` },
@@ -1122,6 +1120,34 @@ test("network proxy: invalid input is skipped with a reason that does not show t
     assert.equal(steps[0].kind, "skip");
     assert.ok(!steps[0].reason.includes("pw0rd") && !steps[0].reason.includes("10.0.0"), steps[0].reason);
   }
+});
+
+test("network proxy: a site's own proxy URL is passed through unchanged, redacted in the plan", async () => {
+  const { proxySteps, batchEnvVarSteps, formatPlan, REDACTED_PROXY_URL } = await import("../lib.mjs");
+  const main = "http://127.0.0.1:3128";
+  const other = "http://u:pw0rd@10.0.0.2:8080";
+  const steps = proxySteps({ url: main, routes: `a.com=${other};b.com=${main}/;c.com=direct;*=proxy`, fork: true });
+  const routes = steps.find((s) => s.id === "env.vars.OPENCLAW_PROXY_ROUTES");
+  // The value OpenClaw gets keeps the other URL as written; the default proxy's URL becomes `proxy`.
+  assert.equal(JSON.parse(routes.argv[3]), `a.com=${other};b.com=proxy;c.com=direct;*=proxy`);
+  assert.equal(routes.secret, true);
+  assert.match(routes.warn[0], /per-site proxy URLs/);
+  assert.equal(routes.note, `a.com=${REDACTED_PROXY_URL};b.com=proxy;c.com=direct;*=proxy`);
+  const plan = batchEnvVarSteps(steps);
+  assert.equal(plan[0].kind, "config-batch");
+  assert.equal(plan[0].secret, true);
+  assert.deepEqual(JSON.parse(plan[0].argv[3]), [{ path: "env.vars.OPENCLAW_PROXY_ROUTES", value: `a.com=${other};b.com=proxy;c.com=direct;*=proxy` }]);
+  const text = formatPlan(plan);
+  assert.ok(!text.includes("pw0rd") && !text.includes("10.0.0.2"), text);
+  // Without WORKBENCH_PROXY_URL the first URL is the default proxy; a second one stays a site proxy.
+  const routesOnly = proxySteps({ routes: `a.com=${other};b.com=${main}`, fork: true });
+  assert.equal(JSON.parse(routesOnly[0].argv[3]), other);
+  assert.equal(JSON.parse(routesOnly[1].argv[3]), `a.com=proxy;b.com=${main}`);
+  // Only the default proxy: nothing secret in the routes, no warning (as before).
+  const plain = proxySteps({ url: main, routes: `a.com=${main};*=direct`, fork: true })[1];
+  assert.equal(plain.secret, undefined);
+  assert.equal(plain.warn, undefined);
+  assert.equal(batchEnvVarSteps([plain])[0].secret, undefined);
 });
 
 test("manifest: a masked secret is recorded as masked and kept on uninstall", async () => {
