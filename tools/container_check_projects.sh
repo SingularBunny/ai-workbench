@@ -13,6 +13,12 @@ openclaw agents list --json 2>/dev/null | grep -q '"id": "sad"'; echo "PROJECTS_
 openclaw plugins install --link /home/tester/plugins/aiwb-plugins/claude-bridge --force >/tmp/projects-install.log 2>&1; echo "PROJECTS_PLUGIN_INSTALL=$?"
 plugin_before=$(openclaw config get plugins.entries.aiwb-claude-bridge.config --json 2>/dev/null)
 openclaw config set plugins.entries.aiwb-claude-bridge.config '{"projects":{"Garden":"main","Сад":"sad"},"memorySync":{"root":"/home/tester/claude-projects"}}' --strict-json >/dev/null 2>&1; echo "PROJECTS_CONFIG=$?"
+# The daily dreaming sweep (03:00 Gateway time) ingests the same transcripts into the state session-backfill reads: a run
+# over that hour would see no candidates. Off for this check, the setting back at the end.
+# An unset path prints an error object and exits non-zero.
+memory_before=$(openclaw config get plugins.entries.memory-core --json 2>/dev/null) || memory_before=
+retry openclaw config set plugins.entries.memory-core.config.dreaming.enabled false --strict-json
+[[ "$(openclaw config get plugins.entries.memory-core.config.dreaming.enabled --json 2>/dev/null)" == false ]]; echo "PROJECTS_DREAMING_OFF=$?"
 restart() { pkill -u "$(id -u)" -f '^openclaw-gateway'; for i in $(seq 1 30); do openclaw health >/dev/null 2>&1 || break; sleep 1; done
   (AIWB_CLAUDE_BRIDGE_DEBUG=1 openclaw gateway run > /tmp/gw.log 2>&1 &); for i in $(seq 1 45); do sleep 2; openclaw health >/dev/null 2>&1 && break; done; }
 restart
@@ -439,5 +445,6 @@ for i in $(seq 1 30); do sleep 2; settings
 python3 -c 'import json,sys; d=json.load(open("/tmp/settings.json")); r={x["name"]: x for x in d["settings"]}["OPENCLAW_CATALOG_CONTINUATION_MAX_ITEMS"]; print("SETTINGS_HOT_RELOAD after", sys.argv[1], "2 s attempts:", r["value"], r["source"], "| Gateway", "same" if str(d.get("pid")) == sys.argv[2] else "restarted")' "$i" "$pid0" 2>/dev/null || echo "SETTINGS_HOT_RELOAD no reply within a minute"
 retry openclaw config unset env.vars.OPENCLAW_CATALOG_CONTINUATION_MAX_ITEMS
 # Plugin settings back as the installer set them: the reinstall check compares them next.
+if [[ -n "$memory_before" ]]; then retry openclaw config set plugins.entries.memory-core "$memory_before" --strict-json; else retry openclaw config unset plugins.entries.memory-core; fi
 [[ -n "$plugin_before" ]] && retry openclaw config set plugins.entries.aiwb-claude-bridge.config "$plugin_before" --strict-json
 restart
