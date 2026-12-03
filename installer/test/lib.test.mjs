@@ -730,14 +730,20 @@ test("MCP Apps: enabled or disabled only on request", () => {
   assert.ok(!("mcp.apps.enabled" in get({ WORKBENCH_MCP_APPS: "yes" })));
 });
 
-test("backup: Git repository once, daily schedule each run; nothing without WORKBENCH_BACKUP", async () => {
+test("backup: Git repository once, packing limits and daily schedule each run; nothing without WORKBENCH_BACKUP", async () => {
   const { backupSteps } = await import("../lib.mjs");
   assert.deepEqual(backupSteps({ dir: "", exists: () => false }), []);
   const fresh = backupSteps({ dir: "/b", exists: () => false });
-  assert.deepEqual(fresh.map((s) => s.kind), ["backup", "backup-schedule"]);
+  assert.deepEqual(fresh.map((s) => s.kind), ["backup", "backup", "backup", "backup-schedule"]);
   assert.deepEqual(fresh[0].argv, ["backup", "git", "init", "--repository", "/b"]);
-  assert.deepEqual(fresh[1].argv, ["backup", "enable", "--repository", "/b", "--every", "24h"]);
-  assert.deepEqual(backupSteps({ dir: "/b", exists: (p) => p === "/b/.git" }).map((s) => s.kind), ["backup-schedule"]);
+  assert.deepEqual(fresh[3].argv, ["backup", "enable", "--repository", "/b", "--every", "24h"]);
+  // Packing a backup repository of several GB took 66 GB of memory with git's defaults (all threads,
+  // no window limit): every run caps it, on a new and on an existing repository.
+  const packing = (steps) => steps.filter((s) => s.exec === "git").map((s) => s.argv.join(" "));
+  assert.deepEqual(packing(fresh), ["-C /b config pack.threads 2", "-C /b config pack.windowMemory 1g"]);
+  const existing = backupSteps({ dir: "/b", exists: (p) => p === "/b/.git" });
+  assert.deepEqual(existing.map((s) => s.kind), ["backup", "backup", "backup-schedule"]);
+  assert.deepEqual(packing(existing), packing(fresh));
 });
 
 test("GPU embeddings: device from vulkaninfo; skip without the one-time setup", async () => {

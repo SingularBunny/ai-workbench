@@ -18,13 +18,18 @@ export function chromeDataDirs(platform, home) {
  */
 /**
  * Daily versioned backup of OpenClaw databases (WORKBENCH_BACKUP=<folder>, OpenClaw docs install/backups.md):
- * a local Git repository of `openclaw backup git` and the Gateway-owned 24h schedule, without a remote.
+ * a local Git repository of `openclaw backup git` with memory limits for packing, and the Gateway-owned 24h
+ * schedule, without a remote.
  * The schedule needs a running Gateway; without one the step only prints the command to run later.
  */
 export function backupSteps({ dir, exists }) {
   if (!dir) return [];
   return [
     ...(exists(path.join(dir, ".git")) ? [] : [{ kind: "backup", id: `git repository ${dir}`, argv: ["backup", "git", "init", "--repository", dir] }]),
+    // git's defaults pack with every thread and no window limit: on a backup of several GB that took 66 GB of
+    // memory and swap. Two threads and a 1 GB window keep packing within reach of an ordinary machine.
+    { kind: "backup", id: "packing: 2 threads", exec: "git", argv: ["-C", dir, "config", "pack.threads", "2"] },
+    { kind: "backup", id: "packing: 1 GB window", exec: "git", argv: ["-C", dir, "config", "pack.windowMemory", "1g"] },
     { kind: "backup-schedule", id: "daily, local", note: dir, argv: ["backup", "enable", "--repository", dir, "--every", "24h"] },
   ];
 }
