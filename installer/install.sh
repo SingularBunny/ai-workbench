@@ -94,12 +94,17 @@ get_install_cli() {
 # package they started from: after OpenClaw is replaced they must be restarted, the installer cannot do it.
 ide_agents() { ps -eo pid=,args= 2>/dev/null | awk '/openclaw/ { for (i = 3; i <= NF; i++) if ($i == "acp") { print $1; break } }' | paste -sd, -; }
 # With WORKBENCH_BACKUP, a snapshot of the OpenClaw databases goes to its Git repository before OpenClaw is
-# replaced (incremental: only changed content is committed). A failed snapshot does not stop the install.
+# replaced (incremental: only changed content is committed). A failed snapshot does not stop the install, but
+# its reason is printed.
 backup_before_replace() {
   local dir="${WORKBENCH_BACKUP:-}"; dir="${dir/#\~/$HOME}"
   [[ -n "$dir" && -d "$dir/.git" ]] && command -v openclaw >/dev/null || return 0
   echo "Backing up the OpenClaw databases to $dir before the replacement…"
-  openclaw backup git create --repository "$dir" --all >/dev/null 2>&1 || echo "⚠ backup before the replacement failed; continuing. Check: openclaw backup git create --repository $dir --all" >&2
+  # Quiet when it works; on a failure its last lines name the reason (a timeout, a locked repository…).
+  local out; out="$(openclaw backup git create --repository "$dir" --all 2>&1)" && return 0
+  echo "⚠ backup before the replacement failed; continuing. Reason:" >&2
+  printf '%s\n' "$out" | tail -n 5 | sed 's/^/    /' >&2
+  echo "  Check: openclaw backup git create --repository $dir --all" >&2
 }
 # Replacing OpenClaw restarts the Gateway (install-cli.sh restarts the service; a running Gateway also restarts when
 # it sees its files replaced). Rule: never restart it in the middle of an agent turn. Wait until no Gateway session

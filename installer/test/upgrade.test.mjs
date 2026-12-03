@@ -119,7 +119,7 @@ test("maintenance exit: retries while the Gateway starts, clears the file when i
 // fork: { name, reports, marked, buildCommit } installs a fork package of that file name; the new openclaw then reports
 // `reports` as its --version (default: the official version), `marked` writes the install mark beforehand,
 // `buildCommit` makes the package a .tgz whose dist/build-info.json names that commit.
-function runUpgrade({ legacy = false, doctorFails = false, diesAfterStart = false, diesOnce = false, setupExit = 0, fork = null } = {}) {
+function runUpgrade({ legacy = false, doctorFails = false, diesAfterStart = false, diesOnce = false, setupExit = 0, fork = null, backup = null } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "aiwb-upg-"));
   try {
     const inst = path.join(dir, "repo", "installer");
@@ -135,6 +135,13 @@ function runUpgrade({ legacy = false, doctorFails = false, diesAfterStart = fals
     if (doctorFails) writeFileSync(path.join(fake, "doctor-fails"), "");
     if (diesAfterStart) writeFileSync(path.join(fake, "dies"), "");
     if (diesOnce) writeFileSync(path.join(fake, "dies-once"), "");
+    // backup: "ok" or "fails" sets WORKBENCH_BACKUP to a Git repository; "fails" makes the snapshot fail.
+    const backupEnv = {};
+    if (backup) {
+      mkdirSync(path.join(dir, "backups", ".git"), { recursive: true });
+      backupEnv.WORKBENCH_BACKUP = path.join(dir, "backups");
+      if (backup === "fails") writeFileSync(path.join(fake, "backup-fails"), "");
+    }
     writeFileSync(path.join(fake, "state"), "active");
     writeFileSync(path.join(fake, "new-version"), fork?.reports ?? `OpenClaw ${OPENCLAW_VERSION} (0000000)`);
     const forkEnv = {};
@@ -178,6 +185,8 @@ case "$1 $2" in
      else echo "{\\"valid\\":true,\\"path\\":\\"$F/openclaw.json\\"}"; fi;;
   "config file") echo "$F/openclaw.json";;
   "doctor "*) echo "doctor $2 $3 policy=$OPENCLAW_SERVICE_REPAIR_POLICY" >> $L; [[ -f $F/doctor-fails ]] && exit 1; rm -f $F/legacy $F/dies-once; echo '{}' > $F/openclaw.json;;
+  "backup git") echo "backup $3" >> $L; echo "Committing the snapshot…"
+     [[ -f $F/backup-fails ]] && { echo "Error: git reset timed out after 120 seconds" >&2; exit 1; }; echo "Snapshot committed";;
   "health"*) [[ $st == active ]] && echo "Agents: main" || { echo "gateway closed" >&2; exit 1; };;
   *) echo '{}';;
 esac
@@ -190,7 +199,7 @@ esac
     writeFileSync(cli, `echo "install-cli $*" >> ${L}; touch ${F}/new\n`);
     const r = spawnSync("bash", [path.join(inst, "install.sh"), "--yes"], { encoding: "utf8",
       env: { PATH: `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: dir, OPENCLAW_PREFIX: path.join(dir, "prefix"),
-        WORKBENCH_INSTALL_CLI: cli, WORKBENCH_MAINTENANCE_EXIT_WAIT_SEC: "0", WORKBENCH_GATEWAY_START_MIN: "0.05", ...forkEnv } });
+        WORKBENCH_INSTALL_CLI: cli, WORKBENCH_MAINTENANCE_EXIT_WAIT_SEC: "0", WORKBENCH_GATEWAY_START_MIN: "0.05", ...forkEnv, ...backupEnv } });
     let calls = [];
     try { calls = readFileSync(log, "utf8").trim().split("\n"); } catch { calls = []; }
     return { code: r.status, calls, out: r.stdout + r.stderr, marked: existsSync(path.join(dir, "prefix", "workbench", "openclaw-package.sha256")), maintenanceLeft: existsSync(path.join(fake, "gateway-maintenance.json")),
@@ -309,4 +318,20 @@ test("install.sh fork: a package name without a commit is checked against the co
   const bad = runUpgrade({ fork: { name: "openclaw-package.tgz", buildCommit: commit, reports: "OpenClaw 2099.1.1 (6f4beed)" } });
   assert.equal(bad.code, 1, bad.out);
   assert.match(bad.out, /expected: +commit 3757a29/);
+});
+
+test("install.sh backup before the replacement: a failed snapshot names its reason and the install goes on", () => {
+  const r = runUpgrade({ backup: "fails" });
+  assert.equal(r.code, 0, r.out);
+  assert.ok(r.calls.includes("backup create"), r.calls.join("\n"));
+  assert.match(r.out, /backup before the replacement failed/);
+  assert.match(r.out, /git reset timed out after 120 seconds/);
+  assert.ok(r.calls.includes("setup"), r.calls.join("\n"));
+});
+
+test("install.sh backup before the replacement: a snapshot that succeeds stays quiet", () => {
+  const r = runUpgrade({ backup: "ok" });
+  assert.equal(r.code, 0, r.out);
+  assert.ok(r.calls.includes("backup create"), r.calls.join("\n"));
+  assert.doesNotMatch(r.out, /Snapshot committed|failed/);
 });
