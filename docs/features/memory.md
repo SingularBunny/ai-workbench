@@ -50,6 +50,10 @@ the `memory-provenance` check; OpenClaw docs `concepts/memory-provenance.md`).
   free: `WORKBENCH_LOCAL_EMBEDDINGS` ([below](#local-semantic-search));
 - **Dreaming**: every night at 03:00 moves what is durable from notes and transcripts into `MEMORY.md`
   (journal: `DREAMS.md`). It runs on the agent's model; a lighter one is `WORKBENCH_DREAMING_MODEL` in `.env`;
+- **seasonal review** (fork): a few times a year each agent reviews and tidies its own notes — restructures
+  them and moves stale ones to an archive (never deletes), with a journal in `memory/review-journal/`. A
+  managed cron on the Dreaming engine; triggered by quarter and by enough new notes; asks first by default, or
+  runs on its own where the build sets `OPENCLAW_SEASON_REVIEW_AUTONOMY=auto`;
 - **learned skills** (Skill Workshop): the agent saves a technique as a skill or fixes one that failed;
   by hand, `/learn` in chat. They live in `~/.openclaw/agents/<id>/agent/workshop-skills/`; OpenClaw does not accept
   links pointing outside, so the chats timer puts a copy of them in the data repository (`learnedSkills`

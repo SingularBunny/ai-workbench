@@ -33,7 +33,7 @@ fork's [FORK.md](https://github.com/SingularBunny/openclaw/blob/aiwb/2026.11.6/F
 | Claude Code permission modes (`default`, `acceptEdits`, `plan`, `bypassPermissions`, …) picked in the composer | Claude CLI |
 | Claude Code's own slash commands and skills in the composer `/` menu | Claude CLI |
 | Prompt suggestions as composer ghost text | Claude CLI |
-| Background agents and tasks in the working indicator, one row each, with **Stop** | Claude CLI |
+| Background agents and tasks in the working indicator, one row each — showing the tool the agent is on now and its run time — with **Stop** | Claude CLI |
 | Claude's todo list in **Details → Task progress**, on any model Claude Code runs | Claude CLI |
 | Rewind and **Fork from here** on every message, keeping Claude's native context; rewind can restore the files Claude changed | Claude CLI |
 | Rewind restores files for chats on other models too, from OpenClaw's own checkpoints | any model |
@@ -41,6 +41,7 @@ fork's [FORK.md](https://github.com/SingularBunny/openclaw/blob/aiwb/2026.11.6/F
 | Claude in Chrome for agent turns (`OPENCLAW_CLAUDE_CHROME=1`) | Claude CLI |
 | A chat continued in a terminal (`claude --resume`) is picked up again, not overwritten | Claude CLI |
 | [Claude subscription limits](features/claude-usage.md) at the bottom of the sidebar, and "limit reached" at once | any model; the Claude bars need a Claude login |
+| A chat pauses at a safe point before a usage limit and resumes itself when the window resets (a toggle; off by default) | any model |
 | Cleaner imported history (attachments shown once, tool results not "unknown", no repeated narration) and a watchdog that does not race Claude's own timeouts | Claude CLI |
 
 ## Projects tree and files
@@ -55,6 +56,7 @@ fork's [FORK.md](https://github.com/SingularBunny/openclaw/blob/aiwb/2026.11.6/F
 | [Office documents](features/document-preview.md) open in the chat's PDF reader; Office attachments reach the model as text | any model |
 | Files panel: Markdown as formatted text, **Download file**, **Open folder in file manager**, browsing the agent's working folder outside its workspace | any model |
 | [Chat file folders](features/chat-files.md): files an assistant attaches from them open and download, whatever their type | any model |
+| [A file of any size](features/chat-files.md#large-files) attached to a chat streams to the Gateway's disk; the model gets its path and works with it locally (`OPENCLAW_CHAT_UPLOAD_MAX_MB` sets a limit, none by default) | any model with file tools |
 | [Widgets](features/widgets.md) keep their state across reloads (`window.storage`, as in Claude artifacts) | any model |
 
 ## Automations
@@ -74,8 +76,10 @@ fork's [FORK.md](https://github.com/SingularBunny/openclaw/blob/aiwb/2026.11.6/F
 | [Graceful restart and stop](openclaw-fork.md#restarts-and-stops-wait-for-agent-turns): running agent turns are not cut off, the Control UI shows the wait | any model |
 | Maintenance mode: chats pause during an [install](install/run.md), messages wait in the outbox and are resent | any model |
 | Per-host [proxy routes](install/network.md) (`OPENCLAW_PROXY_ROUTES`), also for CLI agents | any model |
+| Switch or disable the proxy (`proxy.enabled`, `proxy.proxyUrl`, `proxy.loopbackMode`) without a Gateway restart; in-flight runs keep going | any model |
 | Fork settings apply without a Gateway restart | any model |
 | Utility-model pacing for running chats, one wake for several finished background commands | any model |
+| Each agent periodically reviews and restructures its own memory, archiving stale notes (seasonal review on the memory engine; asks first, or `OPENCLAW_SEASON_REVIEW_AUTONOMY=auto`) | any model |
 | Packages built on GitHub-hosted runners with signed build provenance (`gh attestation verify`) | — |
 
 ## Plugins and safety

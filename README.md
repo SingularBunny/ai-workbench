@@ -57,6 +57,8 @@
 - [Free model providers](docs/install/free-providers.md) set up from a key in `.env`
 - Status line under the composer: model, context %, turn time, Claude limit · fork
 - [Claude subscription limits](docs/features/claude-usage.md) in the sidebar · fork
+- A chat pauses at a safe point before a usage limit and resumes itself when the window resets (toggle) · fork
+- Live run status: the current step, how many run in parallel, the tool each background agent is on · fork
 - [Notifications](docs/features/notifications.md) when an agent finishes or asks
 
 **🤖 Agents & group chats**
@@ -73,6 +75,7 @@
 - Projects tree with a folder menu: new chat here, open in file manager, copy path · fork
 - Drag-and-drop order, move chats between folders, hide a folder · fork
 - [Shared memory](docs/features/memory.md) for all agents, as in Claude Desktop
+- Each agent reviews and tidies its own memory a few times a year, archiving stale notes · fork
 - [Knowledge base](docs/features/knowledge.md): note folders (an Obsidian vault works), PDF and Office searched, OCR for scans
 - [Chat archive](docs/features/chat-archive.md) as Markdown, secrets scrubbed
 
@@ -83,6 +86,7 @@
 - Office attachments reach any model as text · fork
 - Files panel: Markdown rendered, **Download file**, **Open folder in file manager** · fork
 - [Chat file folders](docs/features/chat-files.md): any file an agent attaches opens and downloads
+- Attach a file of any size: it streams to the Gateway's disk and the model works with it by path · fork
 - [Interactive widgets](docs/features/widgets.md), the counterpart of artifacts; state kept across reloads · fork
 - Rewind restores the files an agent changed · fork
 
@@ -105,7 +109,7 @@
 - [System programs](docs/install/system-programs.md) listed with one install command
 - [Maintenance mode](docs/install/run.md) during an install: chats pause, messages are resent · fork
 - Graceful [restart and stop](docs/openclaw-fork.md#restarts-and-stops-wait-for-agent-turns): running turns are not cut off · fork
-- Per-host [proxy routes](docs/install/network.md) · fork
+- Per-host [proxy routes](docs/install/network.md); switch or disable the proxy without a restart · fork
 - [Backup](docs/install/backup.md), [update and uninstall](docs/install/update-uninstall.md)
 
 </td></tr>
