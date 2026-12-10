@@ -3,7 +3,8 @@
 // OpenClaw fork: values hard-coded upstream become environment variables the fork reads when used;
 // they are set via the env.vars setting (`openclaw config set`, Gateway method config.patch); without them it behaves like OpenClaw.
 // Presets (WORKBENCH_FORK_PRESETS): worker-limits — worker queues and heap (one heap shared by all: a
-// ceiling, not memory in use); catalog-owner — user messages imported from the catalog get the owner mark.
+// ceiling, not memory in use); catalog-owner — user messages imported from the catalog get the owner mark;
+// season-auto — the quarterly knowledge-review (N24) runs autonomously (public default asks first).
 export const FORK_SETTINGS = {
   "worker-limits": {
     OPENCLAW_WORKER_PENDING_TASKS: "4096",
@@ -11,6 +12,7 @@ export const FORK_SETTINGS = {
     OPENCLAW_WORKER_HEAP_MB: "8192",
   },
   "catalog-owner": { OPENCLAW_CATALOG_IMPORT_OWNER: "1" },
+  "season-auto": { OPENCLAW_SEASON_REVIEW_AUTONOMY: "auto" },
 };
 
 /** Fork presets: WORKBENCH_FORK_PRESETS is a comma-separated list of FORK_SETTINGS names, set as env.vars.
