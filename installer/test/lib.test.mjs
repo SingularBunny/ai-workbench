@@ -734,15 +734,20 @@ test("backup: Git repository once, packing limits and daily schedule each run; n
   const { backupSteps } = await import("../lib.mjs");
   assert.deepEqual(backupSteps({ dir: "", exists: () => false }), []);
   const fresh = backupSteps({ dir: "/b", exists: () => false });
-  assert.deepEqual(fresh.map((s) => s.kind), ["backup", "backup", "backup", "backup-schedule"]);
+  assert.deepEqual(fresh.map((s) => s.kind), ["backup", "backup", "backup", "backup", "backup-schedule"]);
   assert.deepEqual(fresh[0].argv, ["backup", "git", "init", "--repository", "/b"]);
-  assert.deepEqual(fresh[3].argv, ["backup", "enable", "--repository", "/b", "--every", "24h"]);
+  assert.deepEqual(fresh[4].argv, ["backup", "enable", "--repository", "/b", "--every", "24h"]);
   // Packing a backup repository of several GB took 66 GB of memory with git's defaults (all threads,
-  // no window limit): every run caps it, on a new and on an existing repository.
+  // no window limit): every run caps it, on a new and on an existing repository. A lower gc.auto packs
+  // proactively — count-based auto-gc otherwise ignores few-but-large loose table dumps.
   const packing = (steps) => steps.filter((s) => s.exec === "git").map((s) => s.argv.join(" "));
-  assert.deepEqual(packing(fresh), ["-C /b config pack.threads 2", "-C /b config pack.windowMemory 1g"]);
+  assert.deepEqual(packing(fresh), [
+    "-C /b config pack.threads 2",
+    "-C /b config pack.windowMemory 1g",
+    "-C /b config gc.auto 512",
+  ]);
   const existing = backupSteps({ dir: "/b", exists: (p) => p === "/b/.git" });
-  assert.deepEqual(existing.map((s) => s.kind), ["backup", "backup", "backup-schedule"]);
+  assert.deepEqual(existing.map((s) => s.kind), ["backup", "backup", "backup", "backup-schedule"]);
   assert.deepEqual(packing(existing), packing(fresh));
 });
 

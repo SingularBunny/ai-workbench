@@ -30,6 +30,12 @@ export function backupSteps({ dir, exists }) {
     // memory and swap. Two threads and a 1 GB window keep packing within reach of an ordinary machine.
     { kind: "backup", id: "packing: 2 threads", exec: "git", argv: ["-C", dir, "config", "pack.threads", "2"] },
     { kind: "backup", id: "packing: 1 GB window", exec: "git", argv: ["-C", dir, "config", "pack.windowMemory", "1g"] },
+    // Auto-gc is COUNT-based (git default gc.auto=6700 objects). A backup repo adds few-but-large
+    // loose objects (whole table dumps), so it can hold tens of GB loose while staying under that
+    // count and never auto-pack. A lower threshold packs proactively after routine backups; the 1 GB
+    // window above keeps that pack within reach of an ordinary machine. 512 is our tuning choice, not
+    // a standard: ~1-2 weeks of daily backups between packs, without a gc on every single run.
+    { kind: "backup", id: "packing: auto-gc at 512 loose", exec: "git", argv: ["-C", dir, "config", "gc.auto", "512"] },
     { kind: "backup-schedule", id: "daily, local", note: dir, argv: ["backup", "enable", "--repository", dir, "--every", "24h"] },
   ];
 }
