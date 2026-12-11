@@ -80,6 +80,7 @@ fork's [FORK.md](https://github.com/SingularBunny/openclaw/blob/aiwb/2026.11.6/F
 | Fork settings apply without a Gateway restart | any model |
 | Utility-model pacing for running chats, one wake for several finished background commands | any model |
 | Each agent periodically reviews and restructures its own memory, archiving stale notes (seasonal review on the memory engine; asks first, or `OPENCLAW_SEASON_REVIEW_AUTONOMY=auto`) | any model |
+| Before compaction, the memory flush can also save durable experience and decisions as new, self-contained articles in a knowledge-base folder (create-only in an inbox subfolder, never touching existing notes; silent, off until a folder is set) | any model |
 | Packages built on GitHub-hosted runners with signed build provenance (`gh attestation verify`) | — |
 
 ## Plugins and safety
