@@ -16,7 +16,9 @@ may show you.
 A file too big for a chat message is streamed to the Gateway's disk instead of into the message, and the
 assistant is given its path to work with locally — the contents never go into the message or the model
 request. There is no size limit by default; `OPENCLAW_CHAT_UPLOAD_MAX_MB` sets one, and 1 GB of disk is kept
-free (a full disk gives a clear error). The upload shows a progress bar; an agent without file tools is told
+free (a full disk gives a clear error). You can set the limit from the Control UI — Settings → Appearance →
+Chat upload limit — without editing the config or restarting the Gateway; it takes effect on the next upload.
+The upload shows a progress bar; an agent without file tools is told
 it cannot read the file rather than guessing its contents.
 
 ## Setting the folders

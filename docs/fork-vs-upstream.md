@@ -56,7 +56,7 @@ fork's [FORK.md](https://github.com/SingularBunny/openclaw/blob/aiwb/2026.11.6/F
 | [Office documents](features/document-preview.md) open in the chat's PDF reader; Office attachments reach the model as text | any model |
 | Files panel: Markdown as formatted text, **Download file**, **Open folder in file manager**, browsing the agent's working folder outside its workspace | any model |
 | [Chat file folders](features/chat-files.md): files an assistant attaches from them open and download, whatever their type | any model |
-| [A file of any size](features/chat-files.md#large-files) attached to a chat streams to the Gateway's disk; the model gets its path and works with it locally (`OPENCLAW_CHAT_UPLOAD_MAX_MB` sets a limit, none by default) | any model with file tools |
+| [A file of any size](features/chat-files.md#large-files) attached to a chat streams to the Gateway's disk; the model gets its path and works with it locally (`OPENCLAW_CHAT_UPLOAD_MAX_MB` sets a limit, none by default; also editable in Settings → Appearance, no restart) | any model with file tools |
 | [Widgets](features/widgets.md) keep their state across reloads (`window.storage`, as in Claude artifacts) | any model |
 
 ## Automations
