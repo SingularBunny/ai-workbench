@@ -426,10 +426,11 @@ async function main() {
   const mainDir = MAIN && path.resolve(profileRoot, MAIN.dir);
   // Shared memory of all agents (SHARED_MEMORY) has its own folder; without it, the main agent's memory/ stays shared.
   const sharedDir = SHARED_MEMORY && path.resolve(profileRoot, SHARED_MEMORY.dir);
-  const shared = sharedDir && existsSync(sharedDir) ? sharedMemorySteps({ dir: sharedDir, knowledge }) : [];
+  const processCheckpoint = SHARED_MEMORY?.processCheckpoint;
+  const shared = sharedDir && existsSync(sharedDir) ? sharedMemorySteps({ dir: sharedDir, knowledge, processCheckpoint }) : [];
   const mainOwn = mainDir && existsSync(mainDir) ? mainSteps({ dir: mainDir, sharedSearch: !shared.length, knowledge }) : [];
   const main = [...mainOwn, ...shared,
-    ...(shared.length ? [] : knowledgeSteps({ knowledge, searchSet: mainOwn.some((s) => s.id === "memory.search.extraPaths") }))];
+    ...(shared.length ? [] : knowledgeSteps({ knowledge, searchSet: mainOwn.some((s) => s.id === "memory.search.extraPaths"), processCheckpoint }))];
   // Profile hooks (GIT_HOOKS): a symlink in .git/hooks, so the secrets check works on a new machine too.
   const linkTarget = (p) => {
     try { const st = lstatSync(p); return st.isSymbolicLink() ? path.resolve(path.dirname(p), readlinkSync(p)) : "(file)"; } catch { return null; }

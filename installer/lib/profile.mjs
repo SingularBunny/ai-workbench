@@ -131,13 +131,13 @@ const memoryHooksStep = () => ({ kind: "config", id: "plugins.entries.aiwb-memor
  * memory.search.extraPaths unless the main agent's memory step already carries them (searchSet), and aiwb-memory
  * tells each agent its folders.
  */
-export function knowledgeSteps({ knowledge, searchSet = false }) {
+export function knowledgeSteps({ knowledge, searchSet = false, processCheckpoint }) {
   if (!hasKnowledge(knowledge)) return [];
   return [
     ...(!searchSet && knowledge.all.length ? [extraPathsStep([], knowledge)] : []),
     { kind: "config", id: "plugins.entries.aiwb-memory.config", note: "knowledge base folders in the agents' context",
       ...(knowledge.warn.length ? { warn: knowledge.warn } : {}),
-      argv: ["config", "set", "plugins.entries.aiwb-memory.config", JSON.stringify(memoryConfig({ knowledge })), "--strict-json"] },
+      argv: ["config", "set", "plugins.entries.aiwb-memory.config", JSON.stringify(memoryConfig({ knowledge, processCheckpoint })), "--strict-json"] },
     memoryHooksStep(),
   ];
 }
@@ -149,13 +149,15 @@ export function knowledgeSteps({ knowledge, searchSet = false }) {
  * agent's root MEMORY.md and USER.md into context once someone other than the agent edits them.
  */
 /** plugins.entries.aiwb-memory.config: the shared memory folder, the knowledge folders and their text copy roots. */
-function memoryConfig({ dir, knowledge }) {
+// processCheckpoint (profile SHARED_MEMORY.processCheckpoint, N33a): re-surface the process checklist
+// each user turn for any model. Off unless the profile asks for it (public default stays off).
+function memoryConfig({ dir, knowledge, processCheckpoint }) {
   const text = hasKnowledge(knowledge) ? knowledgeTextScopes(knowledge) : null;
-  return { ...(dir ? { dir } : {}), ...(hasKnowledge(knowledge) ? { knowledge: knowledgeScopes(knowledge) } : {}), ...(text ? { knowledgeText: text } : {}) };
+  return { ...(dir ? { dir } : {}), ...(hasKnowledge(knowledge) ? { knowledge: knowledgeScopes(knowledge) } : {}), ...(text ? { knowledgeText: text } : {}), ...(processCheckpoint ? { processCheckpoint } : {}) };
 }
 
-export function sharedMemorySteps({ dir, knowledge }) {
-  const config = memoryConfig({ dir, knowledge });
+export function sharedMemorySteps({ dir, knowledge, processCheckpoint }) {
+  const config = memoryConfig({ dir, knowledge, processCheckpoint });
   return [
     extraPathsStep([path.join(dir, "memory")], knowledge),
     { kind: "config", id: "plugins.entries.aiwb-memory.config", note: `shared memory → ${dir}`,
