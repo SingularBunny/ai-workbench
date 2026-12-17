@@ -104,6 +104,37 @@ export function chatsTimerSteps({ root, archive, platform, systemctl, unitDir, n
     files: { [path.join(unitDir, `${CHATS_TIMER}.service`)]: units.service, [path.join(unitDir, `${CHATS_TIMER}.timer`)]: units.timer } }];
 }
 
+export const OFFSITE_BACKUP_TIMER = "aiwb-offsite-backup";
+
+/** A restic repo reached through rclone's backend needs the rclone binary too. */
+export function offsiteRemoteNeedsRclone(remote) {
+  return String(remote ?? "").startsWith("rclone:");
+}
+
+/**
+ * N40: offsite backup timer (restic sidecar). Ships the local session snapshot (WORKBENCH_BACKUP repo),
+ * the Claude Code transcripts and a copy of the memory to a restic repository every `everyHours`. The
+ * repository string (WORKBENCH_BACKUP_REMOTE: s3/R2, sftp, rclone, or a local path) and its password live
+ * in ~/.openclaw/.env and are read by migrate/offsite-backup.mjs at run time, so the unit never carries a
+ * secret or the repo string — only the non-secret paths as --path args. Linux with user systemd only;
+ * otherwise a skip with a reason. No remote: no step.
+ */
+export function offsiteBackupSteps({ remote, paths = [], platform, systemctl, unitDir, node, script, pathDirs, everyHours = 24 }) {
+  if (!remote) return [];
+  if (platform !== "linux" || !systemctl)
+    return [{ kind: "skip", id: `timer ${OFFSITE_BACKUP_TIMER}`, reason: "needs Linux with user systemd; run migrate/offsite-backup.mjs by hand" }];
+  const q = (s) => (/[\s"\\]/.test(s) ? JSON.stringify(s) : s);
+  const argv = paths.flatMap((p) => ["--path", p]);
+  const service = ["[Unit]", "Description=ai-workbench: offsite backup of sessions, transcripts and memory (restic)",
+    "After=openclaw-gateway.service", "", "[Service]", "Type=oneshot",
+    `Environment=PATH=${pathDirs.join(":")}`, `ExecStart=${[node, script, ...argv].map(q).join(" ")}`,
+    "Nice=10", "IOSchedulingClass=idle", ""].join("\n");
+  const timer = ["[Unit]", `Description=ai-workbench: offsite backup every ${everyHours}h`, "", "[Timer]",
+    "OnBootSec=10min", `OnUnitActiveSec=${everyHours}h`, "Persistent=true", "", "[Install]", "WantedBy=timers.target", ""].join("\n");
+  return [{ kind: "timer", id: OFFSITE_BACKUP_TIMER, note: `offsite backup every ${everyHours}h${paths.length ? `, ${paths.length} path(s)` : ""}`,
+    files: { [path.join(unitDir, `${OFFSITE_BACKUP_TIMER}.service`)]: service, [path.join(unitDir, `${OFFSITE_BACKUP_TIMER}.timer`)]: timer } }];
+}
+
 /**
  * Working directory of agent runs (agents.entries.<id>.cwd) is the Claude Desktop project folder:
  * Claude CLI writes new chats next to that project's Claude Desktop chats

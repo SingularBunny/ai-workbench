@@ -25,6 +25,12 @@ export const SYSTEM_TOOLS = [
   { cmd: "vulkaninfo", feature: "picking the GPU for local memory-search embeddings (WORKBENCH_LOCAL_EMBEDDINGS=vulkan)",
     when: (c) => c.vulkanEmbeddings,
     packages: { apt: ["vulkan-tools"], dnf: ["vulkan-tools"], pacman: ["vulkan-tools"] } },
+  { cmd: "restic", feature: "offsite backup of sessions, transcripts and memory (WORKBENCH_BACKUP_REMOTE)",
+    when: (c) => Boolean(c.offsiteBackup),
+    packages: { apt: ["restic"], dnf: ["restic"], pacman: ["restic"], brew: ["restic"] } },
+  { cmd: "rclone", feature: "offsite backup through an rclone remote (restic rclone backend)",
+    when: (c) => Boolean(c.offsiteBackupRclone),
+    packages: { apt: ["rclone"], dnf: ["rclone"], pacman: ["rclone"], brew: ["rclone"] } },
 ];
 
 /** Tesseract language data per package manager; eng comes with the base package except on Arch. */

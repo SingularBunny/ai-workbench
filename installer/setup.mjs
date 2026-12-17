@@ -17,7 +17,7 @@ import readline from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createHash } from "node:crypto";
-import { acpLaunch, applyAcp, defaultPluginsRoot, applyClaudeEnv, batchEnvVarSteps, claudeCodeProxySteps, proxySteps, proxySwitch, bridgeAdoptionSteps, buildPlan, localPluginPackage, marketHealth, pluginUiSteps, keepPinnedBases, chatsCwdSteps, chromeDataDirs, backupSteps, chromeHostFile, chromeHostSteps, gatewayStopTimeoutSteps, gpuEmbeddingsSteps, forkPresetSteps, parseVulkanDevices, chatsProjectsStep, bridgeRootSteps, profileEnv, setEnvLines, unquoteEnv, projectsHooksStep, groupsHooksStep, chatsTimerSteps, skillCollisions, skillLinkSteps, checkPluginDeps, checksumFor, configBefore, ensureGatewayToken, formatPlan, hookSteps, ideSteps, isGitUrl, profileSource, profileTarget, mainSteps, sharedMemorySteps, snapshotWatcherSteps, makeWhich, mcpSteps, mergeManifest, mergeProfile, parseDependencies, pluginRenameSteps, projectSteps, acpCwdSteps, knowledgeSteps, keepLinkedOwn, staleLoadPathSteps, freeProviderSteps, dictationSteps, ttsSteps, modelProvidersToRefresh, removeEnvLines, renameManifest, repoSteps, staleVersions, touchedBy, uninstallPlan, winQuote } from "./lib.mjs";
+import { acpLaunch, applyAcp, defaultPluginsRoot, applyClaudeEnv, batchEnvVarSteps, claudeCodeProxySteps, proxySteps, proxySwitch, bridgeAdoptionSteps, buildPlan, localPluginPackage, marketHealth, pluginUiSteps, keepPinnedBases, chatsCwdSteps, chromeDataDirs, backupSteps, chromeHostFile, chromeHostSteps, gatewayStopTimeoutSteps, gpuEmbeddingsSteps, forkPresetSteps, parseVulkanDevices, chatsProjectsStep, bridgeRootSteps, profileEnv, setEnvLines, unquoteEnv, projectsHooksStep, groupsHooksStep, chatsTimerSteps, offsiteBackupSteps, offsiteRemoteNeedsRclone, skillCollisions, skillLinkSteps, checkPluginDeps, checksumFor, configBefore, ensureGatewayToken, formatPlan, hookSteps, ideSteps, isGitUrl, profileSource, profileTarget, mainSteps, sharedMemorySteps, snapshotWatcherSteps, makeWhich, mcpSteps, mergeManifest, mergeProfile, parseDependencies, pluginRenameSteps, projectSteps, acpCwdSteps, knowledgeSteps, keepLinkedOwn, staleLoadPathSteps, freeProviderSteps, dictationSteps, ttsSteps, modelProvidersToRefresh, removeEnvLines, renameManifest, repoSteps, staleVersions, touchedBy, uninstallPlan, winQuote } from "./lib.mjs";
 import { hasKnowledge, knowledgeFolders, knowledgeTextTimerSteps, projectKnowledgeDirs, withTextCopies } from "./knowledge.mjs";
 import { chatFileFolderSteps } from "./chat-files.mjs";
 import { agentRulesSteps, isSymlink, removeAgentRules, writeAgentRules } from "./agent-rules.mjs";
@@ -585,6 +585,19 @@ async function main() {
     unitDir: path.join(home, ".config", "systemd", "user"),
     node: [path.join(stateDir, "tools", "node", "bin", "node")].find(existsSync) || process.execPath,
     pathDirs: [...(openclawBin ? [path.dirname(openclawBin)] : []), "/usr/local/bin", "/usr/bin", "/bin"] }));
+  // N40: offsite backup (restic sidecar) of the local session snapshot (WORKBENCH_BACKUP) plus any extra
+  // paths (WORKBENCH_BACKUP_EXTRA_PATHS, colon-separated — e.g. Claude Code transcripts/memory on a dev box).
+  // The repo string and password stay in ~/.openclaw/.env, read by the wrapper at run time; restic is a dep.
+  const offsitePaths = [
+    env.WORKBENCH_BACKUP?.trim() && untilde(env.WORKBENCH_BACKUP.trim()),
+    ...String(env.WORKBENCH_BACKUP_EXTRA_PATHS || "").split(":").map((p) => p.trim()).filter(Boolean).map(untilde),
+  ].filter(Boolean);
+  plan.push(...offsiteBackupSteps({ remote: env.WORKBENCH_BACKUP_REMOTE?.trim(), paths: offsitePaths,
+    platform: process.platform, systemctl: userSystemd(which),
+    unitDir: path.join(home, ".config", "systemd", "user"),
+    node: [path.join(stateDir, "tools", "node", "bin", "node")].find(existsSync) || process.execPath,
+    script: path.join(projectRoot, "migrate", "offsite-backup.mjs"),
+    pathDirs: [...(openclawBin ? [path.dirname(openclawBin)] : []), "/usr/local/bin", "/usr/bin", "/bin"] }));
 
   console.log(`ai-workbench → OpenClaw ${OPENCLAW_VERSION}\nBuild: ${profileRoot ? `public + profile ${profileRoot}` : "public, no profile"}\nPlugins root: ${pluginsRoot}\nState: ${stateDir}\n`);
   for (const w of profileWarn) console.log(`⚠ profile: ${w}`);
@@ -595,7 +608,9 @@ async function main() {
   // System programs of the features in use (LibreOffice, poppler, OCR, Vulkan tools): listed, installed only on request.
   const systemTools = systemToolsPlan({ which, env: process.env,
     ctx: { office: Boolean(officeDir), knowledge: hasKnowledge(knowledge),
-      vulkanEmbeddings: /^vulkan/.test(env.WORKBENCH_LOCAL_EMBEDDINGS || "") },
+      vulkanEmbeddings: /^vulkan/.test(env.WORKBENCH_LOCAL_EMBEDDINGS || ""),
+      offsiteBackup: Boolean(env.WORKBENCH_BACKUP_REMOTE?.trim()),
+      offsiteBackupRclone: offsiteRemoteNeedsRclone(env.WORKBENCH_BACKUP_REMOTE || "") },
     ocrLanguages: which("tesseract") ? run("tesseract", ["--list-langs"], { capture: true }).out.split("\n").slice(1).map((l) => l.trim()).filter(Boolean) : null });
   if (systemTools.missing.length) console.log(`\n${formatSystemTools(systemTools)}`);
   if (flag("--dry-run")) { if (profileTemp) rmSync(profileTemp, { recursive: true, force: true }); return 0; }
