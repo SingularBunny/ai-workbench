@@ -154,7 +154,7 @@ export function formatPlan(steps) {
     "config-restore": "restore setting", "remove-dir": "remove folder", "keep-config": "keep setting",
     hook: "profile git hook", profile: "profile from git", ide: "IDE agent", "ide-restore": "restore IDE agent",
     "ide-remove": "remove IDE agent", collision: "duplicate skill name", "skill-link": "project skill",
-    unlink: "remove link", timer: "systemd timer", "timer-remove": "remove timer", "llama-download": "llama.cpp (release)",
+    unlink: "remove link", timer: "systemd timer", "timer-remove": "remove timer", service: "systemd service", "service-remove": "remove service", "llama-download": "llama.cpp (release)",
     "tts-env": "speech environment", "file-download": "download", "file-copy": "copy file",
     "env-remove": "remove from .env",
     "chrome-host": "Chrome extension host", "chrome-host-remove": "remove Chrome host", "plugin-rename": "renamed plugins",

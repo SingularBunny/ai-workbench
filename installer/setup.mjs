@@ -17,7 +17,7 @@ import readline from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createHash } from "node:crypto";
-import { acpLaunch, applyAcp, defaultPluginsRoot, applyClaudeEnv, batchEnvVarSteps, claudeCodeProxySteps, proxySteps, proxySwitch, bridgeAdoptionSteps, buildPlan, localPluginPackage, marketHealth, pluginUiSteps, keepPinnedBases, chatsCwdSteps, chromeDataDirs, backupSteps, chromeHostFile, chromeHostSteps, gatewayStopTimeoutSteps, gpuEmbeddingsSteps, forkPresetSteps, parseVulkanDevices, chatsProjectsStep, bridgeRootSteps, profileEnv, setEnvLines, unquoteEnv, projectsHooksStep, groupsHooksStep, chatsTimerSteps, skillCollisions, skillLinkSteps, checkPluginDeps, checksumFor, configBefore, ensureGatewayToken, formatPlan, hookSteps, ideSteps, isGitUrl, profileSource, profileTarget, mainSteps, sharedMemorySteps, makeWhich, mcpSteps, mergeManifest, mergeProfile, parseDependencies, pluginRenameSteps, projectSteps, acpCwdSteps, knowledgeSteps, keepLinkedOwn, staleLoadPathSteps, freeProviderSteps, dictationSteps, ttsSteps, modelProvidersToRefresh, removeEnvLines, renameManifest, repoSteps, staleVersions, touchedBy, uninstallPlan, winQuote } from "./lib.mjs";
+import { acpLaunch, applyAcp, defaultPluginsRoot, applyClaudeEnv, batchEnvVarSteps, claudeCodeProxySteps, proxySteps, proxySwitch, bridgeAdoptionSteps, buildPlan, localPluginPackage, marketHealth, pluginUiSteps, keepPinnedBases, chatsCwdSteps, chromeDataDirs, backupSteps, chromeHostFile, chromeHostSteps, gatewayStopTimeoutSteps, gpuEmbeddingsSteps, forkPresetSteps, parseVulkanDevices, chatsProjectsStep, bridgeRootSteps, profileEnv, setEnvLines, unquoteEnv, projectsHooksStep, groupsHooksStep, chatsTimerSteps, skillCollisions, skillLinkSteps, checkPluginDeps, checksumFor, configBefore, ensureGatewayToken, formatPlan, hookSteps, ideSteps, isGitUrl, profileSource, profileTarget, mainSteps, sharedMemorySteps, snapshotWatcherSteps, makeWhich, mcpSteps, mergeManifest, mergeProfile, parseDependencies, pluginRenameSteps, projectSteps, acpCwdSteps, knowledgeSteps, keepLinkedOwn, staleLoadPathSteps, freeProviderSteps, dictationSteps, ttsSteps, modelProvidersToRefresh, removeEnvLines, renameManifest, repoSteps, staleVersions, touchedBy, uninstallPlan, winQuote } from "./lib.mjs";
 import { hasKnowledge, knowledgeFolders, knowledgeTextTimerSteps, projectKnowledgeDirs, withTextCopies } from "./knowledge.mjs";
 import { chatFileFolderSteps } from "./chat-files.mjs";
 import { agentRulesSteps, isSymlink, removeAgentRules, writeAgentRules } from "./agent-rules.mjs";
@@ -146,12 +146,15 @@ function recordManifest(plan) {
   const dropEnv = plan.some((s) => s.kind === "env-remove");
   const timers = Object.fromEntries(plan.filter((s) => s.kind === "timer").map((s) => [s.id,
     Object.keys(s.files).some(existsSync) ? { existed: true } : { absent: true, files: Object.keys(s.files) }]));
+  // Resident services (the N37 memory snapshot watcher): same rule as timers — a pre-existing unit is left alone.
+  const services = Object.fromEntries(plan.filter((s) => s.kind === "service").map((s) => [s.id,
+    Object.keys(s.files).some(existsSync) ? { existed: true } : { absent: true, files: Object.keys(s.files) }]));
   const claudeEnv = Object.fromEntries(plan.filter((s) => s.kind === "claude-env").map((s) => [s.file, s.recorded]));
   const agentRules = Object.fromEntries(plan.filter((s) => s.kind === "agent-rules" && s.text).map((s) => [s.file, { created: s.created, ...(s.link ? { link: s.link } : {}) }]));
   const chromeHost = plan.some((s) => s.kind === "chrome-host")
     ? (chromeDataDirs(process.platform, home).some((d) => existsSync(chromeHostFile(d))) ? { existed: true } : { absent: true }) : undefined;
   mkdirSync(workbenchDir, { recursive: true });
-  writeFileSync(manifestFile, JSON.stringify(mergeManifest(prev, { config, plugins, ide, links, timers, chromeHost, dropEnv, claudeEnv, agentRules }, { now: new Date().toISOString() }), null, 2) + "\n");
+  writeFileSync(manifestFile, JSON.stringify(mergeManifest(prev, { config, plugins, ide, links, timers, services, chromeHost, dropEnv, claudeEnv, agentRules }, { now: new Date().toISOString() }), null, 2) + "\n");
 }
 
 /** Claude Code settings: merges or removes the proxy keys of a claude-env step, keeping the file's mode and other keys. */
@@ -227,6 +230,12 @@ async function uninstall() {
     }
     if (step.kind === "timer-remove") {
       spawnSync("systemctl", ["--user", "disable", "--now", `${step.name}.timer`], { encoding: "utf8" });
+      for (const f of step.files || []) rmSync(f, { force: true });
+      spawnSync("systemctl", ["--user", "daemon-reload"], { encoding: "utf8" });
+      continue;
+    }
+    if (step.kind === "service-remove") {
+      spawnSync("systemctl", ["--user", "disable", "--now", `${step.name}.service`], { encoding: "utf8" });
       for (const f of step.files || []) rmSync(f, { force: true });
       spawnSync("systemctl", ["--user", "daemon-reload"], { encoding: "utf8" });
       continue;
@@ -564,6 +573,18 @@ async function main() {
     unitDir: path.join(home, ".config", "systemd", "user"),
     node: [path.join(stateDir, "tools", "node", "bin", "node")].find(existsSync) || process.execPath,
     script: officeDir ? path.join(officeDir, "bin", "knowledge-text.mjs") : "", pathDirs: ["/usr/local/bin", "/usr/bin", "/bin"] }));
+  // N37: the memory snapshot watcher as a resident service — commits every change under the shared memory
+  // folder to git, so a clobber by any tool or model stays recoverable (docs aiwb-memory-write-protection).
+  // Only with a shared memory folder and the aiwb-memory plugin that carries the entrypoint; git is on PATH.
+  const memoryEntry = (PLUGINS.own || []).find((p) => p.id === "aiwb-memory");
+  const memoryPluginDir = memoryEntry && path.join(pluginsRoot, memoryEntry.dir);
+  plan.push(...snapshotWatcherSteps({
+    dir: sharedDir && existsSync(sharedDir) ? sharedDir : null,
+    pluginDir: memoryPluginDir && existsSync(path.join(memoryPluginDir, "memory-snapshot-watch-main.js")) ? memoryPluginDir : null,
+    platform: process.platform, systemctl: userSystemd(which),
+    unitDir: path.join(home, ".config", "systemd", "user"),
+    node: [path.join(stateDir, "tools", "node", "bin", "node")].find(existsSync) || process.execPath,
+    pathDirs: [...(openclawBin ? [path.dirname(openclawBin)] : []), "/usr/local/bin", "/usr/bin", "/bin"] }));
 
   console.log(`ai-workbench → OpenClaw ${OPENCLAW_VERSION}\nBuild: ${profileRoot ? `public + profile ${profileRoot}` : "public, no profile"}\nPlugins root: ${pluginsRoot}\nState: ${stateDir}\n`);
   for (const w of profileWarn) console.log(`⚠ profile: ${w}`);
@@ -675,6 +696,16 @@ async function main() {
           if (r.status !== 0) throw new Error(`systemctl ${argv.join(" ")}: ${(r.stderr || "").trim()}`);
         }
       } catch (e) { failed++; console.error(`✗ timer ${step.id}: ${e.message}`); }
+      continue;
+    }
+    if (step.kind === "service") {
+      try {
+        for (const [f, text] of Object.entries(step.files)) { mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, text); }
+        for (const argv of [["--user", "daemon-reload"], ["--user", "enable", "--now", `${step.id}.service`]]) {
+          const r = spawnSync("systemctl", argv, { encoding: "utf8" });
+          if (r.status !== 0) throw new Error(`systemctl ${argv.join(" ")}: ${(r.stderr || "").trim()}`);
+        }
+      } catch (e) { failed++; console.error(`✗ service ${step.id}: ${e.message}`); }
       continue;
     }
     if (step.kind === "agent-rules") {

@@ -22,11 +22,12 @@ export function touchedBy(plan) {
  * config: { key → {absent}|{value} }; ide: { "<file>#<agent name>" → {absent}|{value} };
  * links: { link → target }: our own symlinks; uninstall removes them if the target is unchanged.
  */
-export function mergeManifest(prev, { config, plugins, ide = {}, links = {}, timers = {}, chromeHost, env = [], dropEnv = false, claudeEnv = {}, agentRules = {} }, { now }) {
+export function mergeManifest(prev, { config, plugins, ide = {}, links = {}, timers = {}, services = {}, chromeHost, env = [], dropEnv = false, claudeEnv = {}, agentRules = {} }, { now }) {
   const m = prev ? structuredClone(prev) : { version: MANIFEST_VERSION, createdAt: now, config: {}, plugins: {} };
   m.ide ||= {};
   m.links ||= {};
   m.timers ||= {};
+  m.services ||= {};
   // File patches of OpenClaw are gone: an older manifest's list means nothing to restore any more.
   delete m.patches;
   // Chrome extension native host: if it existed before us, it is not ours and uninstall leaves it.
@@ -51,6 +52,8 @@ export function mergeManifest(prev, { config, plugins, ide = {}, links = {}, tim
   }
   // Timer: our own unit files; an earlier timer with the same name is not ours and is not recorded.
   for (const [name, v] of Object.entries(timers)) if (!(name in m.timers)) m.timers[name] = v;
+  // Resident services (the N37 memory snapshot watcher): same rule as timers.
+  for (const [name, v] of Object.entries(services)) if (!(name in m.services)) m.services[name] = v;
   for (const [k, v] of Object.entries(config)) if (!(k in m.config)) m.config[k] = v;
   for (const [id, v] of Object.entries(plugins)) if (!(id in m.plugins)) m.plugins[id] = v;
   for (const [f, v] of Object.entries(ide)) if (!(f in m.ide)) m.ide[f] = v;
@@ -123,6 +126,9 @@ export function uninstallPlan(manifest, { workbenchDir, renames = [] }) {
   for (const [from, to] of Object.entries(manifest.links || {})) steps.push({ kind: "unlink", id: from, from, to });
   for (const [name, t] of Object.entries(manifest.timers || {})) {
     steps.push(t.absent ? { kind: "timer-remove", id: name, name, files: t.files } : { kind: "keep", id: `timer ${name}`, reason: "timer existed before ai-workbench" });
+  }
+  for (const [name, s] of Object.entries(manifest.services || {})) {
+    steps.push(s.absent ? { kind: "service-remove", id: name, name, files: s.files } : { kind: "keep", id: `service ${name}`, reason: "service existed before ai-workbench" });
   }
   if (manifest.chromeHost?.absent) steps.push({ kind: "chrome-host-remove", id: "ai.openclaw.browser_bootstrap", argv: ["browser", "extension", "uninstall-host"] });
   else if (manifest.chromeHost?.existed) steps.push({ kind: "keep", id: "Chrome extension host", reason: "existed before ai-workbench" });

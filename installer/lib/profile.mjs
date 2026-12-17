@@ -169,6 +169,32 @@ export function sharedMemorySteps({ dir, knowledge, processCheckpoint }) {
   ];
 }
 
+export const SNAPSHOT_WATCHER = "aiwb-memory-snapshot";
+
+/**
+ * N37: the memory snapshot watcher, as a resident user service (not a timer). It commits every change
+ * under the shared memory folder to git, so a clobber by any tool or model stays recoverable — a fix
+ * that works outside the Gateway's per-turn plugin hooks (docs aiwb-memory-write-protection). Installed
+ * only with a shared memory folder (the watcher reads its `dir` from the aiwb-memory config at runtime)
+ * and the aiwb-memory plugin that carries the entrypoint; the caller passes those resolved, or null.
+ * Linux with user systemd only; otherwise a skip with a reason (run shared-memory/install-watcher-service.sh
+ * by hand). Mirrors shared-memory/install-watcher-service.sh so a fresh machine and the manual script
+ * converge on the same unit.
+ */
+export function snapshotWatcherSteps({ dir, pluginDir, platform, systemctl, unitDir, node, pathDirs }) {
+  if (!dir || !pluginDir) return [];
+  if (platform !== "linux" || !systemctl)
+    return [{ kind: "skip", id: `service ${SNAPSHOT_WATCHER}`, reason: "needs Linux with user systemd; run shared-memory/install-watcher-service.sh by hand" }];
+  const q = (s) => (/[\s"\\]/.test(s) ? JSON.stringify(s) : s);
+  const script = path.join(pluginDir, "memory-snapshot-watch-main.js");
+  const unit = ["[Unit]", "Description=ai-workbench: memory snapshot watcher (commits memory changes to git for recoverability)",
+    "After=openclaw-gateway.service", "", "[Service]", "Type=simple",
+    `Environment=PATH=${pathDirs.join(":")}`, `ExecStart=${[node, script].map(q).join(" ")}`,
+    "Restart=on-failure", "RestartSec=10", "Nice=10", "", "[Install]", "WantedBy=default.target", ""].join("\n");
+  return [{ kind: "service", id: SNAPSHOT_WATCHER, note: `memory snapshot watcher → ${dir}`,
+    files: { [path.join(unitDir, `${SNAPSHOT_WATCHER}.service`)]: unit } }];
+}
+
 /**
  * Own plugins with a Control UI page (entry field `ui`: the page name, e.g. the Proxy page of fork
  * settings) need Custom plugin UI. It is one switch for every installed plugin, so it is turned on only
