@@ -947,9 +947,9 @@ test("bridge adoption in the Gateway: the fork grants the bridge exactly its Gat
   assert.deepEqual(memory.argv, ["config", "set", "env.vars.OPENCLAW_MEMORY_INDEX_ON_START", "\"1\"", "--strict-json"]);
   assert.equal(bridgeAdoptionSteps({ fork: true }).length, 6);
   assert.equal(bridgeAdoptionSteps({ fork: true })[2].id, "env.vars.OPENCLAW_SESSION_OBSERVER_MIN_INTERVAL_MS");
-  // Restarts wait up to 30 minutes for running agent turns (a string, as the fork reads env.vars).
+  // Restarts/stops wait until no agent turn runs (unlimited), so a drain never interrupts work.
   const wait = bridgeAdoptionSteps({ fork: true })[4];
-  assert.deepEqual(wait.argv, ["config", "set", "env.vars.OPENCLAW_RESTART_AGENT_RUN_WAIT_MS", "\"1800000\"", "--strict-json"]);
+  assert.deepEqual(wait.argv, ["config", "set", "env.vars.OPENCLAW_RESTART_AGENT_RUN_WAIT_MS", "\"unlimited\"", "--strict-json"]);
   // The image and pdf tools take only the configured model.
   assert.deepEqual(bridgeAdoptionSteps({ fork: true })[5].argv, ["config", "set", "env.vars.OPENCLAW_MEDIA_MODEL_OVERRIDE", "\"0\"", "--strict-json"]);
   assert.equal(bridgeAdoptionSteps({ fork: true, chrome: true })[6].id, "env.vars.OPENCLAW_CLAUDE_CHROME");
@@ -971,7 +971,7 @@ test("fork env.vars settings: one batch write at the front of the plan, recorded
     "env.vars.OPENCLAW_PLUGIN_GATEWAY_METHODS", "env.vars.OPENCLAW_MEMORY_INDEX_ON_START",
     "env.vars.OPENCLAW_SESSION_OBSERVER_MIN_INTERVAL_MS", "env.vars.OPENCLAW_ACTIVITY_RECAP_MIN_INTERVAL_MS",
     "env.vars.OPENCLAW_RESTART_AGENT_RUN_WAIT_MS", "env.vars.OPENCLAW_MEDIA_MODEL_OVERRIDE"]);
-  assert.equal(ops.find((o) => o.path === "env.vars.OPENCLAW_RESTART_AGENT_RUN_WAIT_MS").value, "1800000");
+  assert.equal(ops.find((o) => o.path === "env.vars.OPENCLAW_RESTART_AGENT_RUN_WAIT_MS").value, "unlimited");
   // Values stay the JSON values of the single writes (strings), not re-encoded.
   assert.deepEqual(ops.find((o) => o.path === "env.vars.OPENCLAW_ACTIVITY_RECAP_MIN_INTERVAL_MS").value, "600000");
   assert.deepEqual(ops.find((o) => o.path === "env.vars.OPENCLAW_MEMORY_INDEX_ON_START").value, "1");
@@ -1000,13 +1000,13 @@ test("Gateway stop timeout: with the fork, a drop-in lets systemd wait as long a
   const args = { fork: true, platform: "linux", systemctl: "/usr/bin/systemctl", unitDir, exists: (f) => f === unit };
   const [write, reload] = gatewayStopTimeoutSteps(args);
   assert.equal(write.kind, "dropin");
-  // 30 minutes of waiting plus 2 for the Gateway's own cleanup.
-  assert.equal(RESTART_AGENT_RUN_WAIT_MS, 1_800_000);
+  // unlimited wait → systemd never kills the drain (TimeoutStopSec=infinity).
+  assert.equal(RESTART_AGENT_RUN_WAIT_MS, "unlimited");
   assert.equal(write.files[dropIn], gatewayStopTimeoutDropIn());
-  assert.match(write.files[dropIn], /^\[Service\]\nTimeoutStopSec=1920\n$/m);
-  assert.equal(write.note, "TimeoutStopSec=1920");
+  assert.match(write.files[dropIn], /^\[Service\]\nTimeoutStopSec=infinity\n$/m);
+  assert.equal(write.note, "TimeoutStopSec=infinity");
   assert.deepEqual(reload, { kind: "daemon-reload", id: "systemctl --user daemon-reload", exec: "systemctl", argv: ["--user", "daemon-reload"] });
-  assert.match(formatPlan([write, reload]), /systemd drop-in\s+openclaw-gateway\.service\.d\/aiwb-agent-turn-wait\.conf {2}TimeoutStopSec=1920\n {2}systemd reload/);
+  assert.match(formatPlan([write, reload]), /systemd drop-in\s+openclaw-gateway\.service\.d\/aiwb-agent-turn-wait\.conf {2}TimeoutStopSec=infinity\n {2}systemd reload/);
   // Already in place: nothing to do, no reload.
   assert.deepEqual(gatewayStopTimeoutSteps({ ...args, read: (f) => (f === dropIn ? gatewayStopTimeoutDropIn() : null) }), []);
   // An older value is rewritten.

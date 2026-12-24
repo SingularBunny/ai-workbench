@@ -1,8 +1,13 @@
 // The Gateway service: stop timeout, running turns and automations. Part of installer/lib.mjs (pure functions, no I/O).
 import path from "node:path";
 
-/** How long the fork's Gateway waits for running agent turns on restart and stop (OPENCLAW_RESTART_AGENT_RUN_WAIT_MS). */
-export const RESTART_AGENT_RUN_WAIT_MS = 30 * 60_000;
+/**
+ * How long the fork's Gateway waits for running agent turns on restart and stop
+ * (OPENCLAW_RESTART_AGENT_RUN_WAIT_MS). `unlimited` waits until no agent turn runs, so a stop never
+ * interrupts work; a second SIGTERM/SIGINT stops at once if a turn ever hangs. (Was 1800000 = 30min;
+ * raised to unlimited 24.12.2026 after a drain interrupted subagents at the 30-min budget — see N54.)
+ */
+export const RESTART_AGENT_RUN_WAIT_MS = "unlimited";
 
 export const GATEWAY_UNIT = "openclaw-gateway.service";
 
@@ -13,9 +18,14 @@ const GATEWAY_STOP_MARGIN_MS = 2 * 60_000;
 
 /** The drop-in: systemd waits for the Gateway's stop as long as the Gateway waits for agent turns, plus a margin. */
 export function gatewayStopTimeoutDropIn(waitMs = RESTART_AGENT_RUN_WAIT_MS) {
+  // `unlimited` (wait until no agent turn runs) maps to systemd's own no-timeout value so it never
+  // kills the drain; a finite wait gets a timeout a margin past the Gateway's own wait.
+  const timeout = waitMs === "unlimited"
+    ? "infinity"
+    : String(Math.ceil((waitMs + GATEWAY_STOP_MARGIN_MS) / 1000));
   return ["# ai-workbench: the OpenClaw fork waits for running agent turns on stop and restart",
     "# (OPENCLAW_RESTART_AGENT_RUN_WAIT_MS); systemd must not kill it before that wait ends.",
-    "[Service]", `TimeoutStopSec=${Math.ceil((waitMs + GATEWAY_STOP_MARGIN_MS) / 1000)}`, ""].join("\n");
+    "[Service]", `TimeoutStopSec=${timeout}`, ""].join("\n");
 }
 
 /**
@@ -38,7 +48,7 @@ export function gatewayStopTimeoutSteps({ fork, platform, systemctl, unitDir, ex
   }
   const text = gatewayStopTimeoutDropIn(waitMs);
   if (read(dropIn) === text) return [];
-  return [{ kind: "dropin", id, note: text.match(/TimeoutStopSec=\d+/)[0], files: { [dropIn]: text } }, reload];
+  return [{ kind: "dropin", id, note: text.match(/TimeoutStopSec=(?:infinity|\d+)/)[0], files: { [dropIn]: text } }, reload];
 }
 
 /** `sessions.list` result → Gateway sessions with a running turn (status running; queued ones do not run yet). */
